@@ -11,8 +11,7 @@ class ATH_ToggleInvisibilityAttribute : SCR_BaseEditorAttribute
 		if (!entity)
 			return null;
 			
-		// True if INVISIBLE (i.e. VISIBLE flag is not set)
-		bool isInvisible = (entity.GetFlags() & EntityFlags.VISIBLE) == 0;
+		bool isInvisible = editableEntity.ATH_IsInvisible() || ((entity.GetFlags() & EntityFlags.VISIBLE) == 0);
 		return SCR_BaseEditorAttributeVar.CreateBool(isInvisible);
 	}
 	
@@ -25,35 +24,6 @@ class ATH_ToggleInvisibilityAttribute : SCR_BaseEditorAttribute
 		if (!editableEntity)
 			return;
 			
-		IEntity entity = editableEntity.GetOwner();
-		if (!entity)
-			return;
-			
-		bool makeInvisible = var.GetBool();
-		
-		if (makeInvisible)
-		{
-			entity.ClearFlags(EntityFlags.VISIBLE, true);
-		}
-		else
-		{
-			entity.SetFlags(EntityFlags.VISIBLE, true);
-		}
-		
-		CharacterIdentityComponent identity = CharacterIdentityComponent.Cast(entity.FindComponent(CharacterIdentityComponent));
-		if (identity)
-		{
-			// SetVisibleAll ensures the character's identity meshes are handled correctly
-			identity.SetVisibleAll(!makeInvisible);
-		}
-		
-		PerceptionComponent perception = PerceptionComponent.Cast(entity.FindComponent(PerceptionComponent));
-		if (perception)
-		{
-			if (makeInvisible)
-				perception.SetPerceptionFactor(0.0);
-			else
-				perception.SetPerceptionFactor(1.0);
-		}
+		editableEntity.ATH_SetInvisible(var.GetBool());
 	}
 }

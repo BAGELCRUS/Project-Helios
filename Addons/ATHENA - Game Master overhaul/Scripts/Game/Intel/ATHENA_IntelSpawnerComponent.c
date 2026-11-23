@@ -116,26 +116,47 @@ class ATHENA_IntelSpawnerComponent : ScriptComponent
 		if (prefabToSpawn.IsEmpty())
 			prefabToSpawn = ATHENA_IntelConfig.FALLBACK_PREFAB;
 
-		// Pack shareType (0..255), pingGM (256), deleteOnCompletion (512), and soundIndex (* 65536)
+		// Pack shareType (0..15), pingGM (16), deleteOnCompletion (32),
+		// soundIndex (0..1023 * 64), and actionDuration in tenths of a second (0..1023 * 65536)
 		// to stay within Enfusion's 8-parameter RPC limit.
-		int packedFlags = (shareType & 0xFF);
+		int packedFlags = (shareType & 0x0F);
 		if (pingGM)
-			packedFlags = packedFlags | 256;
+			packedFlags = packedFlags | 16;
 		if (deleteOnCompletion)
-			packedFlags = packedFlags | 512;
+			packedFlags = packedFlags | 32;
 		if (soundIndex > 0)
-			packedFlags = packedFlags + ((soundIndex & 0x7FFF) * 65536);
+			packedFlags = packedFlags + ((soundIndex & 0x3FF) * 64);
+
+		int durationTenths = Math.ClampInt(Math.Round(actionDuration * 10.0), 0, 1023);
+		packedFlags = packedFlags + ((durationTenths & 0x3FF) * 65536);
 
 		if (Replication.IsServer())
 		{
-			RpcDo_SpawnConfiguredIntel(
+			ServerSpawnConfiguredIntel(
 				prefabToSpawn,
 				title,
 				intelType,
 				description,
 				actionText,
-				packedFlags,
-				actionDuration
+				packedFlags
+			);
+			return;
+		}
+
+		// On a dedicated server, the placed spawner module is server-owned, so relay the spawn
+		// via the local client's PlayerController-owned ATHENA_PlayerIntelComponent.
+		ATHENA_PlayerIntelComponent playerIntel = ATHENA_PlayerIntelComponent.GetLocalInstance();
+		RplId spawnerId = Replication.FindItemId(this);
+		if (playerIntel && spawnerId.IsValid())
+		{
+			playerIntel.RequestSpawnConfiguredIntelOnServer(
+				spawnerId,
+				prefabToSpawn,
+				title,
+				intelType,
+				description,
+				actionText,
+				packedFlags
 			);
 		}
 		else
@@ -147,8 +168,7 @@ class ATHENA_IntelSpawnerComponent : ScriptComponent
 				intelType,
 				description,
 				actionText,
-				packedFlags,
-				actionDuration
+				packedFlags
 			);
 		}
 	}
@@ -161,19 +181,41 @@ class ATHENA_IntelSpawnerComponent : ScriptComponent
 		string intelType,
 		string description,
 		string actionText,
-		int packedFlags,
-		float actionDuration
+		int packedFlags
+	)
+	{
+		ServerSpawnConfiguredIntel(
+			prefab,
+			title,
+			intelType,
+			description,
+			actionText,
+			packedFlags
+		);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	void ServerSpawnConfiguredIntel(
+		ResourceName prefab,
+		string title,
+		string intelType,
+		string description,
+		string actionText,
+		int packedFlags
 	)
 	{
 		IEntity owner = GetOwner();
 		if (!owner)
 			return;
 
-		EAthenaIntelShareType shareType = (packedFlags & 0xFF);
-		bool pingGM = ((packedFlags & 256) != 0);
-		bool deleteOnCompletion = ((packedFlags & 512) != 0);
-		int soundShifted = packedFlags / 65536;
-		int soundIndex = (soundShifted & 0x7FFF);
+		EAthenaIntelShareType shareType = (packedFlags & 0x0F);
+		bool pingGM = ((packedFlags & 16) != 0);
+		bool deleteOnCompletion = ((packedFlags & 32) != 0);
+		int soundShifted = packedFlags / 64;
+		int soundIndex = (soundShifted & 0x3FF);
+		int durationShifted = packedFlags / 65536;
+		int durationTenths = (durationShifted & 0x3FF);
+		float actionDuration = durationTenths * 0.1;
 
 		ResourceName actionSound = "";
 		string soundStart = "";

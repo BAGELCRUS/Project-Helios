@@ -22,6 +22,8 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 
 	protected static bool m_s_bNVActive;
 	protected static bool m_s_bEffectApplied;
+	protected static int m_s_iAppliedCameraId = -1;
+	protected static ResourceName m_s_AppliedMaterial;
 
 	// Keep a static reference so the settings handler can trigger a hot-swap
 	protected static ATH_NightVisionToolbarAction s_Instance;
@@ -117,6 +119,8 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 
 			world.SetCameraPostProcessEffect(cameraId, NV_HDR_SLOT, PostProcessEffectType.HDR, mat);
 			m_s_bEffectApplied = true;
+			m_s_iAppliedCameraId = cameraId;
+			m_s_AppliedMaterial = mat;
 			Print("[Athena|NVG] Night Vision ENABLED.", LogLevel.NORMAL);
 		}
 		else
@@ -125,6 +129,8 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 			{
 				world.SetCameraPostProcessEffect(cameraId, NV_HDR_SLOT, PostProcessEffectType.HDR, NORMAL_HDR);
 				m_s_bEffectApplied = false;
+				m_s_iAppliedCameraId = -1;
+				m_s_AppliedMaterial = ResourceName.Empty;
 				Print("[Athena|NVG] Night Vision DISABLED.", LogLevel.NORMAL);
 			}
 		}
@@ -150,7 +156,10 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 		if (mat.IsEmpty())
 			return;
 
-		world.SetCameraPostProcessEffect(world.GetCurrentCameraId(), NV_HDR_SLOT, PostProcessEffectType.HDR, mat);
+		int cameraId = world.GetCurrentCameraId();
+		world.SetCameraPostProcessEffect(cameraId, NV_HDR_SLOT, PostProcessEffectType.HDR, mat);
+		m_s_iAppliedCameraId = cameraId;
+		m_s_AppliedMaterial = mat;
 		Print("[Athena|NVG] NV color hot-swapped.", LogLevel.NORMAL);
 	}
 
@@ -159,17 +168,21 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 	{
 		Toggle(m_s_bNVActive, m_s_bNVActive);
 		
-		// If the toolbar was rebuilt and NV was active, ensure the camera effect is still applied
-		// in case the engine reset the post-processing on the active camera.
+		// Only re-apply if the active camera changed (e.g. re-entering GM) or the material changed.
+		// Calling SetCameraPostProcessEffect on the same camera during toolbar rebuilds reloads HDR and causes a bright flash.
 		if (m_s_bNVActive)
 		{
 			const BaseWorld world = GetGame().GetWorld();
 			if (world)
 			{
+				int cameraId = world.GetCurrentCameraId();
 				ResourceName mat = GetSelectedMaterial();
-				if (!mat.IsEmpty())
+				if (!mat.IsEmpty() && (!m_s_bEffectApplied || cameraId != m_s_iAppliedCameraId || mat != m_s_AppliedMaterial))
 				{
-					world.SetCameraPostProcessEffect(world.GetCurrentCameraId(), NV_HDR_SLOT, PostProcessEffectType.HDR, mat);
+					world.SetCameraPostProcessEffect(cameraId, NV_HDR_SLOT, PostProcessEffectType.HDR, mat);
+					m_s_bEffectApplied = true;
+					m_s_iAppliedCameraId = cameraId;
+					m_s_AppliedMaterial = mat;
 				}
 			}
 		}

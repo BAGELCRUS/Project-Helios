@@ -150,6 +150,59 @@ class ATHENA_PlayerIntelComponent : ScriptComponent
 		);
 	}
 
+	//------------------------------------------------------------------------------------------------
+	// Relay GM "Intel Spawner" creation from a client PlayerController to the server
+	void RequestSpawnConfiguredIntelOnServer(
+		RplId spawnerId,
+		ResourceName prefab,
+		string title,
+		string intelType,
+		string description,
+		string actionText,
+		int packedFlags
+	)
+	{
+		Rpc(
+			RpcAsk_SpawnConfiguredIntel,
+			spawnerId,
+			prefab,
+			title,
+			intelType,
+			description,
+			actionText,
+			packedFlags
+		);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_SpawnConfiguredIntel(
+		RplId spawnerId,
+		ResourceName prefab,
+		string title,
+		string intelType,
+		string description,
+		string actionText,
+		int packedFlags
+	)
+	{
+		ATHENA_IntelSpawnerComponent spawnerComp = ATHENA_IntelSpawnerComponent.Cast(Replication.FindItem(spawnerId));
+		if (!spawnerComp)
+		{
+			Print("ATHENA_PlayerIntelComponent Server: Could not resolve IntelSpawner component for RplId " + spawnerId, LogLevel.WARNING);
+			return;
+		}
+
+		spawnerComp.ServerSpawnConfiguredIntel(
+			prefab,
+			title,
+			intelType,
+			description,
+			actionText,
+			packedFlags
+		);
+	}
+
 	string GetCurrentGameTimeFormatted()
 	{
 		ChimeraWorld world = ChimeraWorld.CastFrom(GetGame().GetWorld());

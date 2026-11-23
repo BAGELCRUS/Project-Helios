@@ -15,7 +15,7 @@ class ATH_LockVehicleEditorAttribute : SCR_BaseEditorAttribute
 		VehicleControllerComponent controller = VehicleControllerComponent.Cast(vehicle.FindComponent(VehicleControllerComponent));
 		if (!controller) return null;
 		
-		return SCR_BaseEditorAttributeVar.CreateBool(controller.ATH_IsVehicleLocked());
+		return SCR_BaseEditorAttributeVar.CreateBool(editableEntity.ATH_IsVehicleLocked() || controller.ATH_IsVehicleLocked());
 	}
 	
 	override void WriteVariable(Managed item, SCR_BaseEditorAttributeVar var, SCR_AttributesManagerEditorComponent manager, int playerID)
@@ -34,6 +34,8 @@ class ATH_LockVehicleEditorAttribute : SCR_BaseEditorAttribute
 		VehicleControllerComponent controller = VehicleControllerComponent.Cast(vehicle.FindComponent(VehicleControllerComponent));
 		if (!controller) return;
 		
-		controller.ATH_SetVehicleLocked(var.GetBool());
+		bool locked = var.GetBool();
+		editableEntity.ATH_SetVehicleLocked(locked);
+		controller.ATH_SetVehicleLocked(locked);
 	}
 }
