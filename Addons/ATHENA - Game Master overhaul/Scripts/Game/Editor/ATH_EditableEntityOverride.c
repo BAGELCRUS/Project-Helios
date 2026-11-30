@@ -20,6 +20,9 @@ modded class SCR_EditableEntityComponent : ScriptComponent
 	[RplProp(onRplName: "ATH_OnLightsForcedChanged")]
 	protected int m_iATH_LightsForcedState;
 
+	[RplProp(onRplName: "ATH_OnFactionOverrideChanged")]
+	protected int m_iATH_FactionOverrideIndex = -1;
+
 	//------------------------------------------------------------------------------------------------
 	// Invisibility
 	//------------------------------------------------------------------------------------------------
@@ -153,5 +156,42 @@ modded class SCR_EditableEntityComponent : ScriptComponent
 		VehicleControllerComponent controller = VehicleControllerComponent.Cast(owner.FindComponent(VehicleControllerComponent));
 		if (controller && controller.ATH_GetLightsForcedState() != m_iATH_LightsForcedState)
 			controller.ATH_SetLightsForcedState(m_iATH_LightsForcedState);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Runtime Faction Override (used for switching player character faction on the fly)
+	//------------------------------------------------------------------------------------------------
+	void ATH_SetFactionOverride(int factionIndex)
+	{
+		m_iATH_FactionOverrideIndex = factionIndex;
+		Replication.BumpMe();
+		ATH_OnFactionOverrideChanged();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void ATH_OnFactionOverrideChanged()
+	{
+		if (m_iATH_FactionOverrideIndex < 0)
+			return;
+
+		IEntity owner = GetOwner();
+		if (!owner)
+			return;
+
+		FactionManager factionMgr = GetGame().GetFactionManager();
+		if (!factionMgr)
+			return;
+
+		Faction faction = factionMgr.GetFactionByIndex(m_iATH_FactionOverrideIndex);
+		if (!faction)
+			return;
+
+		FactionAffiliationComponent factionAff = FactionAffiliationComponent.Cast(owner.FindComponent(FactionAffiliationComponent));
+		if (factionAff && factionAff.GetAffiliatedFaction() != faction)
+			factionAff.SetAffiliatedFaction(faction);
+
+		Refresh();
+		if (GetOnUIRefresh())
+			GetOnUIRefresh().Invoke();
 	}
 }
