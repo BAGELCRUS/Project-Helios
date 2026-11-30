@@ -14,6 +14,12 @@ modded class SCR_EditableEntityComponent : ScriptComponent
 	[RplProp(onRplName: "ATH_OnVehicleLockChanged")]
 	protected bool m_bATH_IsVehicleLocked;
 
+	[RplProp(onRplName: "ATH_OnEngineForcedChanged")]
+	protected bool m_bATH_EngineForcedOn;
+
+	[RplProp(onRplName: "ATH_OnLightsForcedChanged")]
+	protected int m_iATH_LightsForcedState;
+
 	//------------------------------------------------------------------------------------------------
 	// Invisibility
 	//------------------------------------------------------------------------------------------------
@@ -98,5 +104,54 @@ modded class SCR_EditableEntityComponent : ScriptComponent
 		SCR_BaseLockComponent lockComp = SCR_BaseLockComponent.Cast(owner.FindComponent(SCR_BaseLockComponent));
 		if (lockComp)
 			lockComp.SetLocked(m_bATH_IsVehicleLocked);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Vehicle Engine & Lights Overrides
+	//------------------------------------------------------------------------------------------------
+	bool ATH_IsEngineForcedOn()
+	{
+		return m_bATH_EngineForcedOn;
+	}
+
+	void ATH_SetEngineForcedOn(bool forced)
+	{
+		m_bATH_EngineForcedOn = forced;
+		Replication.BumpMe();
+		ATH_OnEngineForcedChanged();
+	}
+
+	protected void ATH_OnEngineForcedChanged()
+	{
+		IEntity owner = GetOwner();
+		if (!owner)
+			return;
+
+		VehicleControllerComponent controller = VehicleControllerComponent.Cast(owner.FindComponent(VehicleControllerComponent));
+		if (controller && controller.ATH_IsEngineForcedOn() != m_bATH_EngineForcedOn)
+			controller.ATH_SetEngineForcedOn(m_bATH_EngineForcedOn);
+	}
+
+	int ATH_GetLightsForcedState()
+	{
+		return m_iATH_LightsForcedState;
+	}
+
+	void ATH_SetLightsForcedState(int state)
+	{
+		m_iATH_LightsForcedState = state;
+		Replication.BumpMe();
+		ATH_OnLightsForcedChanged();
+	}
+
+	protected void ATH_OnLightsForcedChanged()
+	{
+		IEntity owner = GetOwner();
+		if (!owner)
+			return;
+
+		VehicleControllerComponent controller = VehicleControllerComponent.Cast(owner.FindComponent(VehicleControllerComponent));
+		if (controller && controller.ATH_GetLightsForcedState() != m_iATH_LightsForcedState)
+			controller.ATH_SetLightsForcedState(m_iATH_LightsForcedState);
 	}
 }

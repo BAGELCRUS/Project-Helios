@@ -46,15 +46,19 @@ class ATH_VehicleComponentHealthAttributeBase : SCR_BaseValueListEditorAttribute
 		if (!dmgMgr) return -1.0;
 		
 		array<HitZone> hitzones = {};
-		dmgMgr.GetAllHitZones(hitzones);
+		dmgMgr.GetAllHitZonesInHierarchy(hitzones);
 		
 		float totalHealth = 0;
 		float totalMax = 0;
 		
 		foreach (HitZone hz : hitzones)
 		{
-			if (hz.IsInherited(hitzoneType))
+			if (hz && hz.IsInherited(hitzoneType))
 			{
+				SCR_WheelHitZone wheelHz = SCR_WheelHitZone.Cast(hz);
+				if (wheelHz && wheelHz.GetWheelIndex() < 0)
+					continue;
+
 				totalHealth += hz.GetHealth();
 				totalMax += hz.GetMaxHealth();
 			}
@@ -75,12 +79,16 @@ class ATH_VehicleComponentHealthAttributeBase : SCR_BaseValueListEditorAttribute
 		if (!dmgMgr) return;
 		
 		array<HitZone> hitzones = {};
-		dmgMgr.GetAllHitZones(hitzones);
+		dmgMgr.GetAllHitZonesInHierarchy(hitzones);
 		
 		foreach (HitZone hz : hitzones)
 		{
-			if (hz.IsInherited(hitzoneType))
+			if (hz && hz.IsInherited(hitzoneType))
 			{
+				SCR_WheelHitZone wheelHz = SCR_WheelHitZone.Cast(hz);
+				if (wheelHz && wheelHz.GetWheelIndex() < 0)
+					continue;
+
 				hz.SetHealthScaled(scale);
 			}
 		}
@@ -149,4 +157,142 @@ class ATH_VehicleFuelTankHealthAttribute : ATH_VehicleComponentHealthAttributeBa
 	{
 		if (var) SetHitzonesHealthScaled(item, SCR_FuelHitZone, var.GetFloat());
 	}
+}
+
+// Fix vanilla ScriptInvoker::Invoke mismatch in SCR_EventHandlerComponent::OnChange where
+// SCR_SliderComponent::OnValueChanged expects (Widget w, bool finished) as parameter 1.
+modded class SCR_EventHandlerComponent
+{
+	override bool OnChange(Widget w, bool finished)
+	{
+		if (m_OnChange)
+			m_OnChange.Invoke(w, finished);
+
+		if (finished && m_OnChangeFinal)
+			m_OnChangeFinal.Invoke(w, finished);
+
+		return false;
+	}
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleSingleWheelHealthAttribute : SCR_BaseValueListEditorAttribute
+{
+	[Attribute("0", UIWidgets.EditBox, desc: "0-based wheel index on the vehicle")]
+	protected int m_iWheelIndex;
+
+	override bool BoolAllowDuplicate()
+	{
+		return true;
+	}
+
+	protected int GetTargetWheelIndex()
+	{
+		return m_iWheelIndex;
+	}
+
+	protected SCR_WheelHitZone FindWheelHitZone(Managed item)
+	{
+		SCR_EditableEntityComponent editableEntity = SCR_EditableEntityComponent.Cast(item);
+		if (!editableEntity)
+			return null;
+
+		IEntity entity = editableEntity.GetOwner();
+		if (!entity)
+			return null;
+
+		SCR_VehicleDamageManagerComponent dmgMgr = SCR_VehicleDamageManagerComponent.Cast(entity.FindComponent(SCR_VehicleDamageManagerComponent));
+		if (!dmgMgr)
+			return null;
+
+		array<HitZone> hitzones = {};
+		dmgMgr.GetAllHitZonesInHierarchy(hitzones);
+
+		int targetIdx = GetTargetWheelIndex();
+		array<SCR_WheelHitZone> activeWheels = {};
+		foreach (HitZone hz : hitzones)
+		{
+			SCR_WheelHitZone wheelHz = SCR_WheelHitZone.Cast(hz);
+			if (!wheelHz)
+				continue;
+
+			if (wheelHz.GetWheelIndex() == targetIdx)
+				return wheelHz;
+
+			if (wheelHz.GetWheelIndex() >= 0)
+				activeWheels.Insert(wheelHz);
+		}
+
+		if (targetIdx >= 0 && targetIdx < activeWheels.Count())
+			return activeWheels[targetIdx];
+
+		return null;
+	}
+
+	override SCR_BaseEditorAttributeVar ReadVariable(Managed item, SCR_AttributesManagerEditorComponent manager)
+	{
+		SCR_WheelHitZone wheelHz = FindWheelHitZone(item);
+		if (!wheelHz)
+			return null;
+
+		return SCR_BaseEditorAttributeVar.CreateFloat(wheelHz.GetHealthScaled());
+	}
+
+	override void WriteVariable(Managed item, SCR_BaseEditorAttributeVar var, SCR_AttributesManagerEditorComponent manager, int playerID)
+	{
+		if (!var)
+			return;
+
+		SCR_WheelHitZone wheelHz = FindWheelHitZone(item);
+		if (wheelHz)
+			wheelHz.SetHealthScaled(var.GetFloat());
+	}
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleTire1HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
+{
+	override protected int GetTargetWheelIndex() { return 0; }
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleTire2HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
+{
+	override protected int GetTargetWheelIndex() { return 1; }
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleTire3HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
+{
+	override protected int GetTargetWheelIndex() { return 2; }
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleTire4HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
+{
+	override protected int GetTargetWheelIndex() { return 3; }
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleTire5HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
+{
+	override protected int GetTargetWheelIndex() { return 4; }
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleTire6HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
+{
+	override protected int GetTargetWheelIndex() { return 5; }
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleTire7HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
+{
+	override protected int GetTargetWheelIndex() { return 6; }
+}
+
+[BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
+class ATH_VehicleTire8HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
+{
+	override protected int GetTargetWheelIndex() { return 7; }
 }

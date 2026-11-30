@@ -75,6 +75,9 @@ class ATHENA_IntelSpawnerDialogUI : SCR_ConfigurableDialogUi
 	protected Widget m_wActionTextInput;
 	protected Widget m_wActionSoundSelect;
 	protected Widget m_wActionDurationInput;
+	protected Widget m_wPrefabPreviewOverlay;
+	protected ItemPreviewWidget m_wPrefabPreview;
+	protected IEntity m_pWorldPreviewEntity;
 
 	protected ref ATHENA_MultilineEnterHandler m_DescriptionEnterHandler;
 	protected bool m_bSpawned = false;
@@ -148,6 +151,28 @@ class ATHENA_IntelSpawnerDialogUI : SCR_ConfigurableDialogUi
 		m_wActionTextInput = root.FindAnyWidget("ActionTextInput");
 		m_wActionSoundSelect = root.FindAnyWidget("ActionSoundSelect");
 		m_wActionDurationInput = root.FindAnyWidget("ActionDurationInput");
+		m_wPrefabPreviewOverlay = root.FindAnyWidget("PrefabPreviewOverlay");
+
+		if (m_wPrefabPreviewOverlay)
+		{
+			m_wPrefabPreview = ItemPreviewWidget.Cast(m_wPrefabPreviewOverlay.FindAnyWidget("PrefabPreview"));
+			if (!m_wPrefabPreview)
+			{
+				Widget createdPreview = GetGame().GetWorkspace().CreateWidget(
+					GameWidgetType.ItemPreviewWidgetTypeID,
+					WidgetFlags.VISIBLE,
+					Color.FromInt(Color.WHITE),
+					0,
+					m_wPrefabPreviewOverlay
+				);
+				m_wPrefabPreview = ItemPreviewWidget.Cast(createdPreview);
+				if (m_wPrefabPreview)
+				{
+					OverlaySlot.SetHorizontalAlign(m_wPrefabPreview, LayoutHorizontalAlign.Stretch);
+					OverlaySlot.SetVerticalAlign(m_wPrefabPreview, LayoutVerticalAlign.Stretch);
+				}
+			}
+		}
 
 		if (!m_wPrefabSelect)
 			Print("ATHENA_IntelSpawnerDialogUI: Missing widget 'PrefabSelect' in layout!", LogLevel.WARNING);
@@ -267,6 +292,8 @@ class ATHENA_IntelSpawnerDialogUI : SCR_ConfigurableDialogUi
 			}
 		}
 		PopulateSelectionWidget(m_wPrefabSelect, "Intel Prefab", prefabNames, prefabIdx);
+		HookPrefabSelectionPreview();
+		UpdatePrefabPreview();
 
 		// 2. Populate Intel Types from ATHENA_IntelConfig
 		int typeIdx = 0;
@@ -724,8 +751,100 @@ class ATHENA_IntelSpawnerDialogUI : SCR_ConfigurableDialogUi
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected void HookPrefabSelectionPreview()
+	{
+		if (!m_wPrefabSelect)
+			return;
+
+		SCR_SelectionWidgetComponent selComp = SCR_SelectionWidgetComponent.Cast(m_wPrefabSelect.FindHandler(SCR_SelectionWidgetComponent));
+		if (!selComp)
+			selComp = SCR_SelectionWidgetComponent.GetSelectionComponent("", m_wPrefabSelect, true);
+
+		if (selComp)
+		{
+			selComp.m_OnChanged.Remove(OnPrefabSelectionChanged);
+			selComp.m_OnChanged.Insert(OnPrefabSelectionChanged);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void OnPrefabSelectionChanged(SCR_SelectionWidgetComponent comp, int itemIndex)
+	{
+		UpdatePrefabPreview();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void UpdatePrefabPreview()
+	{
+		if (!m_IntelConfig || !m_IntelConfig.m_aAvailablePrefabs || m_IntelConfig.m_aAvailablePrefabs.IsEmpty())
+			return;
+
+		int prefabIdx = Math.ClampInt(ReadSelectionIndex(m_wPrefabSelect, 0), 0, m_IntelConfig.m_aAvailablePrefabs.Count() - 1);
+		ResourceName selectedPrefab = m_IntelConfig.m_aAvailablePrefabs[prefabIdx];
+		if (selectedPrefab.IsEmpty())
+			return;
+
+		ChimeraWorld world = ChimeraWorld.CastFrom(GetGame().GetWorld());
+		if (!world)
+			return;
+
+		// 1. Update 3D ItemPreviewWidget inside the dialog
+		if (m_wPrefabPreview)
+		{
+			ItemPreviewManagerEntity previewMgr = world.GetItemPreviewManager();
+			if (!previewMgr)
+			{
+				Resource mgrRes = Resource.Load("{9F18C476AB860F3B}Prefabs/World/Game/ItemPreviewManager.et");
+				if (mgrRes && mgrRes.IsValid())
+					GetGame().SpawnEntityPrefabLocal(mgrRes, world);
+				previewMgr = world.GetItemPreviewManager();
+			}
+
+			if (previewMgr)
+				previewMgr.SetPreviewItemFromPrefab(m_wPrefabPreview, selectedPrefab, null, true);
+		}
+
+		// 2. Update local 3D world preview entity at the spawner module's world transform
+		ClearWorldPreviewEntity();
+		if (m_SpawnerComp && m_SpawnerComp.GetOwner())
+		{
+			Resource res = Resource.Load(selectedPrefab);
+			if (res && res.IsValid())
+			{
+				vector mat[4];
+				m_SpawnerComp.GetOwner().GetTransform(mat);
+
+				EntitySpawnParams params = new EntitySpawnParams();
+				params.TransformMode = ETransformMode.WORLD;
+				params.Transform = mat;
+
+				m_pWorldPreviewEntity = GetGame().SpawnEntityPrefabLocal(res, world, params);
+				if (m_pWorldPreviewEntity)
+				{
+					m_pWorldPreviewEntity.ClearFlags(EntityFlags.ACTIVE | EntityFlags.TRACEABLE, true);
+					Physics phys = m_pWorldPreviewEntity.GetPhysics();
+					if (phys)
+						phys.SetInteractionLayer(EPhysicsLayerDefs.CharNoCollide);
+				}
+			}
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void ClearWorldPreviewEntity()
+	{
+		if (m_pWorldPreviewEntity)
+		{
+			SCR_EntityHelper.DeleteEntityAndChildren(m_pWorldPreviewEntity);
+			m_pWorldPreviewEntity = null;
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override void HandlerDeattached(Widget w)
 	{
+		ClearWorldPreviewEntity();
+
 		// Ensure selections are saved and the prefab is spawned even if the dialog closes via base MenuBack
 		if (!m_bSpawned)
 			SaveAndSpawn();

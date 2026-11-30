@@ -93,6 +93,14 @@ class ATHENA_EditIntelContextAction : SCR_BaseContextAction
 		if (!intelComp || !intelComp.GetOwner())
 			return;
 
+		// Ensure this only opens for the local Game Master who executed the context action
+		SCR_EditorManagerEntity editorManager = SCR_EditorManagerEntity.GetInstance();
+		if (!editorManager || !editorManager.IsOpened())
+			return;
+
+		if (editorManager.GetPlayerID() != SCR_PlayerController.GetLocalPlayerId())
+			return;
+
 		ATHENA_IntelSpawnerDialogUI.OpenForEdit(intelComp);
 	}
 }

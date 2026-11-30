@@ -75,11 +75,43 @@ class ATHENA_IntelConfig
 		if (prefab.IsEmpty())
 			return "None";
 
+		// 1. Try reading the friendly display name from SCR_EditableEntityComponent's UIInfo
+		Resource res = Resource.Load(prefab);
+		if (res && res.IsValid())
+		{
+			IEntityComponentSource editableSource = SCR_EditableEntityComponentClass.GetEditableEntitySource(res);
+			if (editableSource)
+			{
+				SCR_UIInfo uiInfo = SCR_EditableEntityComponentClass.GetInfo(editableSource);
+				if (uiInfo)
+				{
+					string uiName = uiInfo.GetName();
+					if (!uiName.IsEmpty() && !uiName.StartsWith("("))
+					{
+						if (uiName.Length() > 24)
+							return uiName.Substring(0, 21) + "...";
+						return uiName;
+					}
+				}
+			}
+		}
+
+		// 2. Fallback: clean up the filename so it fits inside the dropdown box
 		string path = prefab.GetPath();
 		if (path.IsEmpty())
 			path = prefab;
 
-		return FilePath.StripExtension(FilePath.StripPath(path));
+		string name = FilePath.StripExtension(FilePath.StripPath(path));
+		name.Replace("__intel_Test", "");
+		name.Replace("_Intel", "");
+		name.Replace("_01", "");
+		name.Replace("_", " ");
+		name.TrimInPlace();
+
+		if (name.Length() > 24)
+			name = name.Substring(0, 21) + "...";
+
+		return name;
 	}
 }
 

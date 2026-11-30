@@ -82,6 +82,31 @@ class ATHENA_IntelSpawnerComponent : ScriptComponent
 		if (!editorManager || !editorManager.IsOpened())
 			return;
 
+		// Only auto-open for the specific Game Master who placed this module (never for other GMs in the session)
+		int localPlayerId = SCR_PlayerController.GetLocalPlayerId();
+		SCR_EditableEntityComponent editableComp = SCR_EditableEntityComponent.Cast(owner.FindComponent(SCR_EditableEntityComponent));
+		if (editableComp)
+		{
+			SCR_EditableEntityAuthor author = editableComp.GetAuthor();
+			if (author && author.m_iAuthorID > 0)
+			{
+				if (author.m_iAuthorID != localPlayerId)
+					return;
+
+				OpenIntelSpawnerUI(owner);
+				return;
+			}
+		}
+
+		// In multiplayer, wait for SCR_PlacingEditorComponent::CreateEntityOwner (which runs only on the placing GM)
+		if (Replication.IsRunning() && !Replication.IsServer())
+			return;
+
+		// On a listen-server or offline Workbench with multiple players, verify the entity is selected by this local GM
+		SCR_BaseEditableEntityFilter selectedFilter = SCR_BaseEditableEntityFilter.GetInstance(EEditableEntityState.SELECTED);
+		if (Replication.IsRunning() && editableComp && selectedFilter && !selectedFilter.Contains(editableComp))
+			return;
+
 		OpenIntelSpawnerUI(owner);
 	}
 
@@ -253,17 +278,19 @@ class ATHENA_IntelSpawnerComponent : ScriptComponent
 			ATHENA_IntelComponent intelComp = ATHENA_IntelComponent.Cast(newIntel.FindComponent(ATHENA_IntelComponent));
 			if (intelComp)
 			{
-				intelComp.SetTitle(title);
-				intelComp.SetType(intelType);
-				intelComp.SetDescription(description);
-				intelComp.SetActionText(actionText);
-				intelComp.SetShareType(shareType);
-				intelComp.SetPingGM(pingGM);
-				intelComp.SetDeleteOnCompletion(deleteOnCompletion);
-				intelComp.SetActionSound(actionSound);
-				intelComp.SetActionSoundEventStart(soundStart);
-				intelComp.SetActionSoundEventEnd(soundEnd);
-				intelComp.SetActionDuration(actionDuration);
+				intelComp.ApplyIntelSettings(
+					title,
+					intelType,
+					description,
+					actionText,
+					shareType,
+					pingGM,
+					deleteOnCompletion,
+					actionSound,
+					soundStart,
+					soundEnd,
+					actionDuration
+				);
 			}
 			else
 			{
@@ -272,6 +299,31 @@ class ATHENA_IntelSpawnerComponent : ScriptComponent
 
 			// Delete the temporary spawner module
 			SCR_EntityHelper.DeleteEntityAndChildren(owner);
+		}
+	}
+}
+
+//------------------------------------------------------------------------------------------------
+// Hook SCR_PlacingEditorComponent so the Intel Spawner Dialog opens exclusively on the Game Master
+// client who placed the module (CreateEntityOwner is an RplRcver.Owner RPC).
+modded class SCR_PlacingEditorComponent
+{
+	override protected void CreateEntityOwner(int prefabID, array<RplId> entityIds, int entityIndex, int isQueue, bool hasRecipients, RplId currentLayerID, int attempt)
+	{
+		super.CreateEntityOwner(prefabID, entityIds, entityIndex, isQueue, hasRecipients, currentLayerID, attempt);
+
+		if (!entityIds || entityIds.IsEmpty())
+			return;
+
+		foreach (RplId id : entityIds)
+		{
+			SCR_EditableEntityComponent editable = SCR_EditableEntityComponent.Cast(Replication.FindItem(id));
+			if (!editable || !editable.GetOwner())
+				continue;
+
+			ATHENA_IntelSpawnerComponent spawner = ATHENA_IntelSpawnerComponent.Cast(editable.GetOwner().FindComponent(ATHENA_IntelSpawnerComponent));
+			if (spawner)
+				spawner.OpenIntelSpawnerUI(editable.GetOwner());
 		}
 	}
 }

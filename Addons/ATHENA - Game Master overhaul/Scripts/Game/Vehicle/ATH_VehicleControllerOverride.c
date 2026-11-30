@@ -7,6 +7,48 @@ modded class VehicleControllerComponent : BaseVehicleControllerComponent
 	protected int m_iATH_LightsForcedState; // 0 = Auto, 1 = Off, 2 = Headlights, 3 = HiBeam, 4 = Hazard
 	[RplProp(onRplName: "OnLockStateChanged")]
 	protected bool m_bATH_IsVehicleLocked;
+	protected bool m_bATH_WatchdogActive;
+
+	//------------------------------------------------------------------------------------------------
+	protected void ATH_UpdateOverrideWatchdog()
+	{
+		bool needsWatchdog = (m_bATH_EngineForcedOn || m_iATH_LightsForcedState != 0);
+		if (needsWatchdog && !m_bATH_WatchdogActive)
+		{
+			m_bATH_WatchdogActive = true;
+			GetGame().GetCallqueue().CallLater(ATH_EnforceOverridesTick, 2000, true);
+		}
+		else if (!needsWatchdog && m_bATH_WatchdogActive)
+		{
+			m_bATH_WatchdogActive = false;
+			GetGame().GetCallqueue().Remove(ATH_EnforceOverridesTick);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void ATH_EnforceOverridesTick()
+	{
+		IEntity owner = GetOwner();
+		if (!owner)
+		{
+			m_bATH_WatchdogActive = false;
+			GetGame().GetCallqueue().Remove(ATH_EnforceOverridesTick);
+			return;
+		}
+
+		if (m_DamageManager && m_DamageManager.GetState() == EDamageState.DESTROYED)
+			return;
+
+		if (m_bATH_EngineForcedOn && !IsEngineOn())
+		{
+			ForceStartEngine();
+		}
+
+		if (m_iATH_LightsForcedState != 0)
+		{
+			ATH_ApplyForcedLights();
+		}
+	}
 	
 	//------------------------------------------------------------------------------------------------
 	// Lock Override
@@ -51,6 +93,7 @@ modded class VehicleControllerComponent : BaseVehicleControllerComponent
 		m_bATH_EngineForcedOn = forced;
 		Replication.BumpMe();
 		OnEngineOverrideChanged();
+		ATH_UpdateOverrideWatchdog();
 	}
 	
 	protected void OnEngineOverrideChanged()
@@ -63,6 +106,7 @@ modded class VehicleControllerComponent : BaseVehicleControllerComponent
 		{
 			ForceStopEngine();
 		}
+		ATH_UpdateOverrideWatchdog();
 	}
 
 	override void OnEngineStop()
@@ -77,11 +121,20 @@ modded class VehicleControllerComponent : BaseVehicleControllerComponent
 				// Clear the override so it stays off.
 				m_bATH_EngineForcedOn = false;
 				Replication.BumpMe();
+
+				IEntity owner = GetOwner();
+				if (owner)
+				{
+					SCR_EditableEntityComponent editable = SCR_EditableEntityComponent.Cast(owner.FindComponent(SCR_EditableEntityComponent));
+					if (editable && editable.ATH_IsEngineForcedOn())
+						editable.ATH_SetEngineForcedOn(false);
+				}
+				ATH_UpdateOverrideWatchdog();
 			}
 			else
 			{
-				// Auto-shutoff triggered because it's empty, force it back on!
-				ForceStartEngine();
+				// Auto-shutoff triggered because it's empty; defer restart by 100ms outside OnEngineStop stack
+				GetGame().GetCallqueue().CallLater(ATH_EnforceOverridesTick, 100, false);
 			}
 		}
 	}
@@ -99,11 +152,13 @@ modded class VehicleControllerComponent : BaseVehicleControllerComponent
 		m_iATH_LightsForcedState = state;
 		Replication.BumpMe();
 		OnLightsOverrideChanged();
+		ATH_UpdateOverrideWatchdog();
 	}
 
 	protected void OnLightsOverrideChanged()
 	{
 		ATH_ApplyForcedLights();
+		ATH_UpdateOverrideWatchdog();
 	}
 
 	protected void ATH_ApplyForcedLights()

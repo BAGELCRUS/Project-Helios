@@ -15,7 +15,7 @@ class ATH_EngineToggleEditorAttribute : SCR_BaseEditorAttribute
 		VehicleControllerComponent controller = VehicleControllerComponent.Cast(vehicle.FindComponent(VehicleControllerComponent));
 		if (!controller) return null;
 		
-		return SCR_BaseEditorAttributeVar.CreateBool(controller.ATH_IsEngineForcedOn());
+		return SCR_BaseEditorAttributeVar.CreateBool(editableEntity.ATH_IsEngineForcedOn() || controller.ATH_IsEngineForcedOn());
 	}
 	
 	override void WriteVariable(Managed item, SCR_BaseEditorAttributeVar var, SCR_AttributesManagerEditorComponent manager, int playerID)
@@ -34,6 +34,8 @@ class ATH_EngineToggleEditorAttribute : SCR_BaseEditorAttribute
 		VehicleControllerComponent controller = VehicleControllerComponent.Cast(vehicle.FindComponent(VehicleControllerComponent));
 		if (!controller) return;
 		
-		controller.ATH_SetEngineForcedOn(var.GetBool());
+		bool forced = var.GetBool();
+		editableEntity.ATH_SetEngineForcedOn(forced);
+		controller.ATH_SetEngineForcedOn(forced);
 	}
 }

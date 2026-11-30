@@ -48,7 +48,11 @@ class ATH_LightsToggleEditorAttribute : SCR_BasePresetsEditorAttribute
 		VehicleControllerComponent controller = VehicleControllerComponent.Cast(vehicle.FindComponent(VehicleControllerComponent));
 		if (!controller) return null;
 		
-		return SCR_BaseEditorAttributeVar.CreateInt(controller.ATH_GetLightsForcedState());
+		int state = editableEntity.ATH_GetLightsForcedState();
+		if (state == 0)
+			state = controller.ATH_GetLightsForcedState();
+
+		return SCR_BaseEditorAttributeVar.CreateInt(state);
 	}
 	
 	override void WriteVariable(Managed item, SCR_BaseEditorAttributeVar var, SCR_AttributesManagerEditorComponent manager, int playerID)
@@ -67,6 +71,8 @@ class ATH_LightsToggleEditorAttribute : SCR_BasePresetsEditorAttribute
 		VehicleControllerComponent controller = VehicleControllerComponent.Cast(vehicle.FindComponent(VehicleControllerComponent));
 		if (!controller) return;
 		
-		controller.ATH_SetLightsForcedState(var.GetInt());
+		int state = var.GetInt();
+		editableEntity.ATH_SetLightsForcedState(state);
+		controller.ATH_SetLightsForcedState(state);
 	}
 }

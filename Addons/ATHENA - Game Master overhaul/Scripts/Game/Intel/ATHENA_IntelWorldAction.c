@@ -16,28 +16,29 @@ class ATHENA_IntelWorldAction : ScriptedUserAction
 	protected bool m_bStartSoundPlayed = false;
 	protected AudioHandle m_AudioHandle = AudioHandle.Invalid;
 
-	override void OnActionStart(IEntity pUserEntity)
+	protected void PlayOrLoopStartSound()
 	{
-		if (m_IntelComp && !m_bStartSoundPlayed)
+		if (!m_IntelComp)
+			return;
+
+		ResourceName soundProject = m_IntelComp.GetActionSound();
+		string soundEventStart = m_IntelComp.GetActionSoundEventStart();
+		if (soundProject.IsEmpty() || soundEventStart.IsEmpty())
+			return;
+
+		IEntity owner = GetOwner();
+		if (!owner)
+			return;
+
+		if (m_AudioHandle == AudioHandle.Invalid || !AudioSystem.IsSoundPlayed(m_AudioHandle))
 		{
-			m_bStartSoundPlayed = true;
-			
-			ResourceName soundProject = m_IntelComp.GetActionSound();
-			string soundEventStart = m_IntelComp.GetActionSoundEventStart();
-			if (!soundProject.IsEmpty() && !soundEventStart.IsEmpty())
-			{
-				IEntity owner = GetOwner();
-				if (owner)
-				{
-					vector mat[4];
-					owner.GetTransform(mat);
-					m_AudioHandle = AudioSystem.PlayEvent(soundProject, soundEventStart, mat);
-				}
-			}
+			vector mat[4];
+			owner.GetTransform(mat);
+			m_AudioHandle = AudioSystem.PlayEvent(soundProject, soundEventStart, mat);
 		}
 	}
 
-	override void OnActionCanceled(IEntity pOwnerEntity, IEntity pUserEntity)
+	protected void StopActionSound()
 	{
 		if (m_AudioHandle != AudioHandle.Invalid)
 		{
@@ -47,8 +48,31 @@ class ATHENA_IntelWorldAction : ScriptedUserAction
 		m_bStartSoundPlayed = false;
 	}
 
+	override void OnActionStart(IEntity pUserEntity)
+	{
+		if (m_IntelComp)
+		{
+			m_bStartSoundPlayed = true;
+			PlayOrLoopStartSound();
+		}
+	}
+
+	override void OnActionCanceled(IEntity pOwnerEntity, IEntity pUserEntity)
+	{
+		StopActionSound();
+	}
+
+	override void PerformContinuousAction(IEntity pOwnerEntity, IEntity pUserEntity, float timeSlice)
+	{
+		if (m_bStartSoundPlayed)
+			PlayOrLoopStartSound();
+	}
+
 	override float GetActionProgressScript(float fProgress, float timeSlice)
 	{
+		if (m_bStartSoundPlayed)
+			PlayOrLoopStartSound();
+
 		if (m_IntelComp)
 		{
 			float desiredDuration = m_IntelComp.GetActionDuration();
@@ -66,11 +90,7 @@ class ATHENA_IntelWorldAction : ScriptedUserAction
 
 	override void PerformAction(IEntity pOwnerEntity, IEntity pUserEntity)
 	{
-		if (m_AudioHandle != AudioHandle.Invalid)
-		{
-			AudioSystem.TerminateSound(m_AudioHandle);
-			m_AudioHandle = AudioHandle.Invalid;
-		}
+		StopActionSound();
 
 		if (!m_IntelComp)
 		{
@@ -81,6 +101,8 @@ class ATHENA_IntelWorldAction : ScriptedUserAction
 		string title = m_IntelComp.GetTitle();
 		string type = m_IntelComp.GetType();
 		string description = m_IntelComp.GetDescription();
+		EAthenaIntelShareType shareType = m_IntelComp.GetShareType();
+		bool pingGM = m_IntelComp.ShouldPingGM();
 		
 		// Check if we are the local player who interacted
 		PlayerController pc = GetGame().GetPlayerController();
@@ -90,16 +112,6 @@ class ATHENA_IntelWorldAction : ScriptedUserAction
 
 		if (isLocalPlayer)
 		{
-			// Add intel to the local player's component immediately
-			ATHENA_PlayerIntelComponent pic = ATHENA_PlayerIntelComponent.GetLocalInstance();
-			if (pic && m_IntelComp.GetShareType() != EAthenaIntelShareType.Nobody)
-			{
-				pic.AddIntelLocal(title, type, description, "Collected", m_IntelComp.GetShareType());
-				Print("ATHENA_IntelWorldAction: Added intel '" + title + "' to local player's component.", LogLevel.NORMAL);
-			}
-
-			ATHENA_IntelPlayerUI uiInstance = ATHENA_IntelPlayerUI.Open(title, type, description);
-
 			// Play END sound if configured
 			ResourceName soundProject = m_IntelComp.GetActionSound();
 			string soundEventEnd = m_IntelComp.GetActionSoundEventEnd();
@@ -110,22 +122,41 @@ class ATHENA_IntelWorldAction : ScriptedUserAction
 				AudioSystem.PlayEvent(soundProject, soundEventEnd, mat);
 			}
 
-			// Reset start sound for the next interaction
-			m_bStartSoundPlayed = false;
+			// In offline/singleplayer without replication, open the dialog and add intel directly
+			if (!Replication.IsRunning())
+			{
+				ATHENA_PlayerIntelComponent pic = ATHENA_PlayerIntelComponent.GetLocalInstance();
+				if (pic && shareType != EAthenaIntelShareType.Nobody)
+				{
+					pic.AddIntelLocal(title, type, description, "Collected", shareType);
+				}
+
+				ATHENA_IntelPlayerUI.Open(title, type, description);
+			}
 		}
 
 		if (Replication.IsServer())
 		{
-			// Handle Pings (Notifications) via RPC
-			EAthenaIntelShareType shareType = m_IntelComp.GetShareType();
-			bool pingGM = m_IntelComp.ShouldPingGM();
-			
-			if (pingGM || shareType != EAthenaIntelShareType.Nobody)
-			{
-				// Get the correct player ID of the user on the server
-				int playerId = GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(pUserEntity);
-				m_IntelComp.RequestPing(pingGM, shareType, title, type, description, playerId);
-			}
+			int playerId = GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(pUserEntity);
+			vector pingPos = vector.Zero;
+			if (pOwnerEntity)
+				pingPos = pOwnerEntity.GetOrigin();
+			else if (pUserEntity)
+				pingPos = pUserEntity.GetOrigin();
+
+			// Distribute collector Intel dialog, shared intel (Group / Faction / Everyone), and GM Ping
+			// authoritatively from the server via PlayerController-owned ATHENA_PlayerIntelComponent instances.
+			ATHENA_PlayerIntelComponent.DistributeCollectedIntelServer(
+				playerId,
+				shareType,
+				pingGM,
+				title,
+				type,
+				description,
+				pingPos,
+				m_IntelComp.GetActionSound(),
+				m_IntelComp.GetActionSoundEventEnd()
+			);
 
 			// Handle Deletion
 			if (m_IntelComp.ShouldDeleteOnCompletion())
@@ -160,5 +191,11 @@ class ATHENA_IntelWorldAction : ScriptedUserAction
 		// Returning false means PerformAction runs on the Client who interacted AND the Server.
 		// This is required so the Server can handle deleting the entity.
 		return false; 
+	}
+
+	override bool CanBroadcastScript()
+	{
+		// Do not broadcast PerformAction to other clients; the server handles selective distribution.
+		return false;
 	}
 }

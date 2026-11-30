@@ -112,6 +112,34 @@ OverlayWidgetClass {
               Padding 4 4 4 4
              }
             }
+            SizeLayoutWidgetClass "{6AE8200100000001}" {
+             Name "PrefabPreviewFrame"
+             Slot LayoutSlot "{6AE8200100000002}" {
+              HorizontalAlign 3
+              Padding 4 2 4 6
+             }
+             AllowHeightOverride 1
+             HeightOverride 130
+             {
+              OverlayWidgetClass "{6AE8200100000003}" {
+               Name "PrefabPreviewOverlay"
+               Slot AlignableSlot "{6AE8200100000004}" {
+                HorizontalAlign 3
+                VerticalAlign 3
+               }
+               {
+                ImageWidgetClass "{6AE8200100000005}" {
+                 Name "PrefabPreviewBG"
+                 Slot OverlayWidgetSlot "{6AE8200100000006}" {
+                  HorizontalAlign 3
+                  VerticalAlign 3
+                 }
+                 Color 0 0 0 0.45
+                }
+               }
+              }
+             }
+            }
             ButtonWidgetClass "{6AE35A9B80DBBBCD}" : "{4B5AE6E64037FFB4}UI/layouts/WidgetLibrary/ComboBox/WLib_ComboBox.layout" {
              Name "TypeSelect"
              Slot LayoutSlot "{6AE35A9B80DBBB21}" {

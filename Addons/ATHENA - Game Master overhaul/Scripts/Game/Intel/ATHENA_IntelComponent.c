@@ -385,19 +385,20 @@ class ATHENA_IntelComponent : ScriptComponent
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
 	protected void RpcDo_PingServer(bool pingGM, EAthenaIntelShareType shareType, string title, string type, string description, int playerId)
 	{
-		// Notify clients depending on ShareType
-		if (shareType == EAthenaIntelShareType.Group || shareType == EAthenaIntelShareType.Faction || shareType == EAthenaIntelShareType.Everyone)
-		{
-			Rpc(RpcDo_ShowHintClient, title, type, description, false, shareType, playerId);
-		}
-		
-		if (pingGM)
-		{
-			string pName = GetGame().GetPlayerManager().GetPlayerName(playerId);
-			Print("ATHENA_IntelComponent Server: Broadcasting GM Ping for player " + pName, LogLevel.NORMAL);
-			// Ping GM separately (true flag)
-			Rpc(RpcDo_ShowHintClient, title, type, description, true, EAthenaIntelShareType.Nobody, playerId);
-		}
+		vector pingPos = vector.Zero;
+		IEntity owner = GetOwner();
+		if (owner)
+			pingPos = owner.GetOrigin();
+
+		ATHENA_PlayerIntelComponent.DistributeCollectedIntelServer(
+			playerId,
+			shareType,
+			pingGM,
+			title,
+			type,
+			description,
+			pingPos
+		);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)]

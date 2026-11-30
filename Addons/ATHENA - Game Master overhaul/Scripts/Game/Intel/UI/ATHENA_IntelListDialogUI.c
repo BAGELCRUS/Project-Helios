@@ -27,6 +27,7 @@ class ATHENA_IntelListDialogUI : SCR_ConfigurableDialogUi
 	protected TextWidget m_wTypeText;
 	protected RichTextWidget m_wDescriptionText;
 	protected ATHENA_IntelData m_SelectedIntel;
+	protected ref map<ATHENA_IntelData, Widget> m_mTabWidgets = new map<ATHENA_IntelData, Widget>();
 
 	[Attribute("{E024DA643662834C}UI/layouts/Intel/IntelTabButton.layout", UIWidgets.ResourcePickerThumbnail, desc: "Prefab used for the tab buttons on the left")]
 	protected ResourceName m_sTabButtonPrefab;
@@ -120,6 +121,8 @@ class ATHENA_IntelListDialogUI : SCR_ConfigurableDialogUi
 			Print("ATHENA_IntelListDialogUI: m_sTabButtonPrefab was empty, setting to default: " + m_sTabButtonPrefab, LogLevel.WARNING);
 		}
 
+		m_mTabWidgets.Clear();
+
 		// Spawn a button for each intel
 		foreach (ATHENA_IntelData intel : collectedIntel)
 		{
@@ -130,6 +133,8 @@ class ATHENA_IntelListDialogUI : SCR_ConfigurableDialogUi
 				Print("ATHENA_IntelListDialogUI: Failed to create widget from prefab: " + m_sTabButtonPrefab, LogLevel.ERROR);
 				continue;
 			}
+
+			m_mTabWidgets.Set(intel, tabBtnWidget);
 			
 			// Change text of button
 			TextWidget textW = TextWidget.Cast(tabBtnWidget.FindAnyWidget("IntelTitle")); // Widget is named IntelTitle in layout
@@ -164,13 +169,11 @@ class ATHENA_IntelListDialogUI : SCR_ConfigurableDialogUi
 			}
 		}
 		
-		// Removed auto-select so details only populate when an item is explicitly selected
-		/*
+		// Default to selecting the first available Intel option and highlight it
 		if (!collectedIntel.IsEmpty())
 		{
 			SelectIntel(collectedIntel[0]);
 		}
-		*/
 	}
 
 	void SelectIntel(ATHENA_IntelData intel)
@@ -179,6 +182,30 @@ class ATHENA_IntelListDialogUI : SCR_ConfigurableDialogUi
 		if (m_wTitleText) m_wTitleText.SetText(intel.m_sTitle);
 		if (m_wTypeText) m_wTypeText.SetText(intel.m_sType);
 		if (m_wDescriptionText) m_wDescriptionText.SetText(intel.m_sDescription);
+
+		// Update visual selection highlight on all tabs
+		for (int i = 0; i < m_mTabWidgets.Count(); i++)
+		{
+			ATHENA_IntelData tabIntel = m_mTabWidgets.GetKey(i);
+			Widget tabWidget = m_mTabWidgets.GetElement(i);
+			if (!tabWidget || !tabIntel)
+				continue;
+
+			bool isSelected = (tabIntel == intel);
+			if (isSelected)
+				tabWidget.SetColor(new Color(0.95, 0.90, 0.72, 1.0));
+			else
+				tabWidget.SetColor(new Color(0.55, 0.54, 0.48, 0.45));
+
+			TextWidget titleW = TextWidget.Cast(tabWidget.FindAnyWidget("IntelTitle"));
+			if (titleW)
+			{
+				if (isSelected)
+					titleW.SetText("> " + tabIntel.m_sTitle);
+				else
+					titleW.SetText(tabIntel.m_sTitle);
+			}
+		}
 	}
 
 	protected void OnShareClicked()

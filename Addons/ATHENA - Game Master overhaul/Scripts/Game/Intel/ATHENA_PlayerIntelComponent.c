@@ -98,6 +98,263 @@ class ATHENA_PlayerIntelComponent : ScriptComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	void NotifyCollectedIntelToOwner(string title, string type, string description, int shareTypeInt, bool isCollector = false, ResourceName endSoundProject = ResourceName.Empty, string endSoundEvent = "", vector endSoundPos = vector.Zero)
+	{
+		if (Replication.IsServer())
+		{
+			PlayerController pc = PlayerController.Cast(GetOwner());
+			if (pc && pc.GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
+			{
+				RpcDo_ReceiveCollectedIntel(title, type, description, shareTypeInt, isCollector, endSoundProject, endSoundEvent, endSoundPos);
+				return;
+			}
+		}
+
+		Rpc(RpcDo_ReceiveCollectedIntel, title, type, description, shareTypeInt, isCollector, endSoundProject, endSoundEvent, endSoundPos);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void RpcDo_ReceiveCollectedIntel(string title, string type, string description, int shareTypeInt, bool isCollector, ResourceName endSoundProject, string endSoundEvent, vector endSoundPos)
+	{
+		EAthenaIntelShareType shareType = shareTypeInt;
+
+		if (isCollector)
+		{
+			if (shareType != EAthenaIntelShareType.Nobody)
+			{
+				AddIntelLocal(title, type, description, "Collected", shareType);
+				Print("ATHENA_PlayerIntelComponent: Added intel '" + title + "' to local collector's component.", LogLevel.NORMAL);
+			}
+
+			if (!endSoundProject.IsEmpty() && !endSoundEvent.IsEmpty())
+			{
+				vector mat[4];
+				Math3D.MatrixIdentity4(mat);
+				mat[3] = endSoundPos;
+				AudioSystem.PlayEvent(endSoundProject, endSoundEvent, mat);
+			}
+
+			// Open the Intel Reading Dialog for the player who interacted with the Intel
+			ATHENA_IntelPlayerUI.Open(title, type, description);
+			return;
+		}
+
+		AddIntelLocal(title, type, description, "Received", shareType);
+
+		SCR_HintManagerComponent hintMgr = SCR_HintManagerComponent.GetInstance();
+		if (hintMgr)
+			hintMgr.ShowCustomHint(title, "Intel Discovered", 10.0, false);
+
+		SCR_PopUpNotification popup = SCR_PopUpNotification.GetInstance();
+		if (popup)
+			popup.PopupMsg("Intel Discovered", 6.0, title);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	void NotifyGMPingToOwner(int collectorPlayerId, string playerName, string title, vector pingPos)
+	{
+		if (Replication.IsServer())
+		{
+			PlayerController pc = PlayerController.Cast(GetOwner());
+			if (pc && pc.GetPlayerId() == SCR_PlayerController.GetLocalPlayerId())
+			{
+				RpcDo_ReceiveGMPing(collectorPlayerId, playerName, title, pingPos);
+				return;
+			}
+		}
+
+		Rpc(RpcDo_ReceiveGMPing, collectorPlayerId, playerName, title, pingPos);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void RpcDo_ReceiveGMPing(int collectorPlayerId, string playerName, string title, vector pingPos)
+	{
+		string resolvedName = playerName;
+		if (resolvedName.IsEmpty() && GetGame().GetPlayerManager())
+			resolvedName = GetGame().GetPlayerManager().GetPlayerName(collectorPlayerId);
+		if (resolvedName.IsEmpty())
+			resolvedName = "Unknown Player";
+
+		string msg = string.Format("%1 has collected Intel", resolvedName);
+		Print("ATHENA_PlayerIntelComponent GM Client: " + msg + " (" + title + ")", LogLevel.NORMAL);
+
+		if (collectorPlayerId > 0)
+			SCR_NotificationsComponent.SendLocal(ENotification.EDITOR_PING_PLAYER, pingPos, collectorPlayerId);
+
+		SCR_HintManagerComponent hintMgr = SCR_HintManagerComponent.GetInstance();
+		if (hintMgr)
+			hintMgr.ShowCustomHint(msg, title, 10.0, false);
+
+		SCR_PopUpNotification popup = SCR_PopUpNotification.GetInstance();
+		if (popup)
+			popup.PopupMsg(msg, 10.0, title);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static Faction GetPlayerFactionServer(int playerId)
+	{
+		if (playerId <= 0)
+			return null;
+
+		PlayerManager playerManager = GetGame().GetPlayerManager();
+		if (playerManager)
+		{
+			IEntity controlled = playerManager.GetPlayerControlledEntity(playerId);
+			if (controlled)
+			{
+				SCR_ChimeraCharacter char = SCR_ChimeraCharacter.Cast(controlled);
+				if (char && char.GetFaction())
+					return char.GetFaction();
+
+				FactionAffiliationComponent factionAff = FactionAffiliationComponent.Cast(controlled.FindComponent(FactionAffiliationComponent));
+				if (factionAff && factionAff.GetAffiliatedFaction())
+					return factionAff.GetAffiliatedFaction();
+			}
+		}
+
+		SCR_FactionManager factionManager = SCR_FactionManager.Cast(GetGame().GetFactionManager());
+		if (factionManager)
+			return factionManager.GetPlayerFaction(playerId);
+
+		return null;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void DistributeCollectedIntelServer(
+		int sourcePlayerId,
+		EAthenaIntelShareType shareType,
+		bool pingGM,
+		string title,
+		string type,
+		string description,
+		vector pingPos,
+		ResourceName endSoundProject = ResourceName.Empty,
+		string endSoundEvent = ""
+	)
+	{
+		if (!Replication.IsServer())
+			return;
+
+		PlayerManager playerManager = GetGame().GetPlayerManager();
+		if (!playerManager)
+			return;
+
+		array<int> players = new array<int>();
+		playerManager.GetPlayers(players);
+
+		// 0. Always deliver the Intel dialog and local "Collected" entry to the player who read the Intel
+		if (sourcePlayerId > 0)
+		{
+			PlayerController collectorPc = playerManager.GetPlayerController(sourcePlayerId);
+			if (collectorPc)
+			{
+				ATHENA_PlayerIntelComponent collectorPic = ATHENA_PlayerIntelComponent.Cast(collectorPc.FindComponent(ATHENA_PlayerIntelComponent));
+				if (collectorPic)
+					collectorPic.NotifyCollectedIntelToOwner(title, type, description, shareType, true, endSoundProject, endSoundEvent, pingPos);
+			}
+		}
+
+		// 1. Selective ShareType distribution (Nobody and Individual never broadcast to other players)
+		if (shareType == EAthenaIntelShareType.Group || shareType == EAthenaIntelShareType.Faction || shareType == EAthenaIntelShareType.Everyone)
+		{
+			SCR_GroupsManagerComponent groupManager = SCR_GroupsManagerComponent.GetInstance();
+			SCR_AIGroup sourceGroup = null;
+			if (shareType == EAthenaIntelShareType.Group && groupManager)
+				sourceGroup = groupManager.GetPlayerGroup(sourcePlayerId);
+
+			Faction sourceFaction = null;
+			if (shareType == EAthenaIntelShareType.Faction)
+				sourceFaction = GetPlayerFactionServer(sourcePlayerId);
+
+			foreach (int pid : players)
+			{
+				// Collector already added it locally as "Collected"
+				if (pid == sourcePlayerId)
+					continue;
+
+				bool shouldReceive = false;
+				if (shareType == EAthenaIntelShareType.Everyone)
+				{
+					shouldReceive = true;
+				}
+				else if (shareType == EAthenaIntelShareType.Group)
+				{
+					if (sourceGroup && groupManager)
+					{
+						SCR_AIGroup targetGroup = groupManager.GetPlayerGroup(pid);
+						shouldReceive = (targetGroup == sourceGroup);
+					}
+				}
+				else if (shareType == EAthenaIntelShareType.Faction)
+				{
+					if (sourceFaction)
+					{
+						Faction targetFaction = GetPlayerFactionServer(pid);
+						shouldReceive = (targetFaction == sourceFaction);
+					}
+				}
+
+				if (!shouldReceive)
+					continue;
+
+				PlayerController pc = playerManager.GetPlayerController(pid);
+				if (!pc)
+					continue;
+
+				ATHENA_PlayerIntelComponent targetPic = ATHENA_PlayerIntelComponent.Cast(pc.FindComponent(ATHENA_PlayerIntelComponent));
+				if (targetPic)
+					targetPic.NotifyCollectedIntelToOwner(title, type, description, shareType);
+			}
+		}
+
+		// 2. Ping Game Masters if enabled
+		if (pingGM)
+		{
+			string collectorName = playerManager.GetPlayerName(sourcePlayerId);
+			if (collectorName.IsEmpty())
+				collectorName = "Unknown Player";
+
+			SCR_EditorManagerCore editorCore = SCR_EditorManagerCore.Cast(SCR_EditorManagerCore.GetInstance(SCR_EditorManagerCore));
+			if (editorCore && editorCore.Event_OnEditorManagerPing)
+			{
+				SCR_EditableEntityComponent reporterEntity = SCR_EditableEntityComponent.GetEditableEntity(playerManager.GetPlayerControlledEntity(sourcePlayerId));
+				editorCore.Event_OnEditorManagerPing.Invoke(sourcePlayerId, false, reporterEntity, false, pingPos, RplId.Invalid());
+			}
+
+			foreach (int pid : players)
+			{
+				bool isGM = false;
+				if (editorCore)
+				{
+					SCR_EditorManagerEntity editorMgr = editorCore.GetEditorManager(pid);
+					if (editorMgr && !editorMgr.IsLimited())
+						isGM = true;
+				}
+
+				if (!isGM && playerManager.HasPlayerRole(pid, EPlayerRole.ADMINISTRATOR))
+					isGM = true;
+				if (!isGM && playerManager.HasPlayerRole(pid, EPlayerRole.SESSION_ADMINISTRATOR))
+					isGM = true;
+				if (!isGM && playerManager.HasPlayerRole(pid, EPlayerRole.GAME_MASTER))
+					isGM = true;
+
+				if (!isGM)
+					continue;
+
+				PlayerController pc = playerManager.GetPlayerController(pid);
+				if (!pc)
+					continue;
+
+				ATHENA_PlayerIntelComponent gmPic = ATHENA_PlayerIntelComponent.Cast(pc.FindComponent(ATHENA_PlayerIntelComponent));
+				if (gmPic)
+					gmPic.NotifyGMPingToOwner(sourcePlayerId, collectorName, title, pingPos);
+			}
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Relay GM "Edit Intel" updates from a client PlayerController to the server
 	void RequestUpdateIntelOnServer(
 		RplId intelId,
