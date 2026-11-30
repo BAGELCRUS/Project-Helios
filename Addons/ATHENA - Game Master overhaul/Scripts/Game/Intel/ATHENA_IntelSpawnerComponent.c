@@ -327,3 +327,76 @@ modded class SCR_PlacingEditorComponent
 		}
 	}
 }
+
+//------------------------------------------------------------------------------------------------
+// Guarantee ATHENA's Intel Spawner module stays registered in Game Master's placeable entities
+// regardless of mod load order or other mods overriding Systems.conf / EditorModeEdit.et.
+modded class SCR_PlacingEditorComponentClass
+{
+	protected static const ResourceName ATHENA_INTEL_SPAWNER_PREFAB = "{78F30CAF558BC0F6}PrefabsEditable/Auto/Intel/E_ATHENA_IntelSpawnerModule.et";
+
+	//------------------------------------------------------------------------------------------------
+	void SCR_PlacingEditorComponentClass(IEntityComponentSource componentSource, IEntitySource parentSource, IEntitySource prefabSource)
+	{
+		// Only inject into Game Master Edit mode (skip Campaign/Free-Roam Building subclasses)
+		if (SCR_CampaignBuildingPlacingEditorComponentClass.Cast(this))
+			return;
+
+		if (!m_Registries)
+			m_Registries = {};
+
+		// Check if already registered in any exposed registry (e.g. via Systems.conf)
+		SCR_PlaceableEntitiesRegistry targetRegistry = null;
+		foreach (SCR_PlaceableEntitiesRegistry registry : m_Registries)
+		{
+			if (!registry)
+				continue;
+
+			if (registry.IsExposed())
+			{
+				targetRegistry = registry;
+				array<ResourceName> prefabs = registry.GetPrefabs();
+				if (prefabs && prefabs.Contains(ATHENA_INTEL_SPAWNER_PREFAB))
+					return;
+			}
+		}
+
+		// If Systems.conf was overwritten by another mod, inject into an exposed registry
+		if (targetRegistry)
+		{
+			targetRegistry.AddPrefabs({ ATHENA_INTEL_SPAWNER_PREFAB });
+		}
+		else
+		{
+			Resource containerRes = BaseContainerTools.LoadContainer("{3A9124B8692C3F39}Configs/Editor/PlaceableEntities/Systems/Systems.conf");
+			if (containerRes && containerRes.IsValid())
+			{
+				SCR_PlaceableEntitiesRegistry fallbackReg = SCR_PlaceableEntitiesRegistry.Cast(BaseContainerTools.CreateInstanceFromContainer(containerRes.GetResource().ToBaseContainer()));
+				if (fallbackReg)
+				{
+					array<ResourceName> regPrefabs = fallbackReg.GetPrefabs();
+					if (!regPrefabs || !regPrefabs.Contains(ATHENA_INTEL_SPAWNER_PREFAB))
+						fallbackReg.AddPrefabs({ ATHENA_INTEL_SPAWNER_PREFAB });
+					m_Registries.Insert(fallbackReg);
+				}
+			}
+		}
+
+		// Rebuild flat prefab index table so GetPrefab() / GetPrefabID() / CountPrefabs() match on both Client and Server
+		m_aIndexes.Clear();
+		m_iPrefabCount = 0;
+		foreach (SCR_PlaceableEntitiesRegistry reg : m_Registries)
+		{
+			if (!reg)
+			{
+				m_aIndexes.Insert(m_iPrefabCount);
+				continue;
+			}
+
+			array<ResourceName> regPrefabs = reg.GetPrefabs();
+			m_aIndexes.Insert(m_iPrefabCount);
+			if (regPrefabs)
+				m_iPrefabCount += regPrefabs.Count();
+		}
+	}
+}
