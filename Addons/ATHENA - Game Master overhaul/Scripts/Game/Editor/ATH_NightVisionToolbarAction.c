@@ -5,7 +5,9 @@
 //! A toggle toolbar action for the editor to enable Night Vision.
 //! Supports Green (G) and White Phosphorus (WP) color modes, selectable
 //! via the Athena settings SubMenu in the Helios settings tab.
-//! Can be added to SharedToolbar.conf via Workbench.
+//! Passively integrates with GRS NVGs (and RHS Status Quo) at runtime if loaded
+//! so IR lasers, illuminators, and strobes are visible in GM Night Vision without
+//! requiring any hard mod dependency.
 //------------------------------------------------------------------------------------------------
 
 [BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_Info")]
@@ -19,11 +21,21 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 
 	protected static const ResourceName NORMAL_HDR = "{9DEECCABE8357209}Common/Postprocess/HDR.emat";
 	protected static const int NV_HDR_SLOT = 16;
+	protected static const string GRS_BRIDGE_CONF_PATH = "$profile:ATHENA_GRS_GM_NV_Bridge.conf";
 
 	protected static bool m_s_bNVActive;
 	protected static bool m_s_bEffectApplied;
 	protected static int m_s_iAppliedCameraId = -1;
 	protected static ResourceName m_s_AppliedMaterial;
+
+	// Passive runtime bridge state for optional NV mods (GRS NVGs / RHS)
+	protected static bool m_s_bExternalModsChecked;
+	protected static bool m_s_bGRSAvailable;
+	protected static bool m_s_bRHSAvailable;
+	protected static ref SCR_CameraFilterEditor m_s_GRSFilterBridge;
+	protected static bool m_s_bGRSBridgeApplied;
+	protected static bool m_s_bRHSBridgeApplied;
+	protected static SCR_EditorManagerEntity m_s_HookedEditorManager;
 
 	// Keep a static reference so the settings handler can trigger a hot-swap
 	protected static ATH_NightVisionToolbarAction s_Instance;
@@ -33,11 +45,18 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 	{
 		super.OnInit(toolbar);
 		s_Instance = this;
-		
+
+		HookEditorLifecycleEvents();
+
 		InputManager inputManager = GetGame().GetInputManager();
 		if (inputManager)
 		{
 			inputManager.AddActionListener("ATH_ToggleNightVision", EActionTrigger.DOWN, OnHotkeyToggled);
+		}
+
+		if (m_s_bNVActive)
+		{
+			SyncExternalNVSystems(true);
 		}
 	}
 
@@ -49,11 +68,146 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 		{
 			inputManager.RemoveActionListener("ATH_ToggleNightVision", EActionTrigger.DOWN, OnHotkeyToggled);
 		}
-		
+
 		if (s_Instance == this)
 			s_Instance = null;
-		
+
 		super.OnExit(toolbar);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static void HookEditorLifecycleEvents()
+	{
+		SCR_EditorManagerEntity editorManager = SCR_EditorManagerEntity.GetInstance();
+		if (!editorManager || m_s_HookedEditorManager == editorManager)
+			return;
+
+		editorManager.GetOnOpened().Insert(OnEditorOpenedStatic);
+		editorManager.GetOnClosed().Insert(OnEditorClosedStatic);
+		m_s_HookedEditorManager = editorManager;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static void OnEditorOpenedStatic()
+	{
+		if (m_s_bNVActive)
+		{
+			m_s_bEffectApplied = false;
+			m_s_iAppliedCameraId = -1;
+			SyncExternalNVSystems(true);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static void OnEditorClosedStatic()
+	{
+		// When leaving Game Master, release external IR visibility gates so 1st-person gameplay
+		// immediately respects the player's own worn NVG state.
+		if (m_s_bGRSBridgeApplied || m_s_bRHSBridgeApplied)
+		{
+			SyncExternalNVSystems(false);
+		}
+
+		m_s_bEffectApplied = false;
+		m_s_iAppliedCameraId = -1;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Detects optional NV mods (GRS NVGs, RHS Status Quo) purely via runtime typename lookup
+	//! so ATHENA requires zero hard dependencies in addon.gproj.
+	protected static void CheckExternalNVMods()
+	{
+		if (m_s_bExternalModsChecked)
+			return;
+
+		m_s_bExternalModsChecked = true;
+
+		typename grsType = "GRS_CameraFilterEditor".ToType();
+		if (grsType)
+		{
+			m_s_bGRSAvailable = true;
+			Print("[Athena|NVG] Detected GRS NVGs - enabling passive IR laser & illuminator support in GM Night Vision.", LogLevel.NORMAL);
+		}
+
+		typename rhsType = "RHS_NightVisionComponent".ToType();
+		if (rhsType)
+		{
+			m_s_bRHSAvailable = true;
+			Print("[Athena|NVG] Detected RHS Status Quo - enabling passive IR device support in GM Night Vision.", LogLevel.NORMAL);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Lazily instantiates a headless GRS_CameraFilterEditor (with m_eVision = NIGHT_VISION and empty m_Effects)
+	//! cast to vanilla SCR_CameraFilterEditor so Apply()/Revert() open/close GRS's GM IR visibility gate
+	//! without overwriting ATHENA's Green/WP HDR post-process materials.
+	protected static SCR_CameraFilterEditor GetOrCreateGRSBridge()
+	{
+		CheckExternalNVMods();
+		if (!m_s_bGRSAvailable)
+			return null;
+
+		if (m_s_GRSFilterBridge)
+			return m_s_GRSFilterBridge;
+
+		FileHandle fh = FileIO.OpenFile(GRS_BRIDGE_CONF_PATH, FileMode.WRITE);
+		if (fh)
+		{
+			fh.WriteLine("GRS_CameraFilterEditor {");
+			fh.WriteLine(" m_eVision 1");
+			fh.WriteLine(" m_Effects {}");
+			fh.WriteLine("}");
+			fh.Close();
+		}
+
+		Resource res = BaseContainerTools.LoadContainer(GRS_BRIDGE_CONF_PATH);
+		if (res && res.IsValid() && res.GetResource())
+		{
+			BaseContainer bc = res.GetResource().ToBaseContainer();
+			if (bc)
+			{
+				m_s_GRSFilterBridge = SCR_CameraFilterEditor.Cast(BaseContainerTools.CreateInstanceFromContainer(bc));
+			}
+		}
+
+		return m_s_GRSFilterBridge;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Passively notifies loaded NV mods (GRS NVGs / RHS) when GM Night Vision toggles on or off.
+	protected static void SyncExternalNVSystems(bool enable)
+	{
+		CheckExternalNVMods();
+
+		// 1. GRS NVGs: toggle GRS_CameraFilterEditor's NIGHT_VISION state & OnLocalNVGToggled invoker
+		if (m_s_bGRSAvailable)
+		{
+			SCR_CameraFilterEditor grsBridge = GetOrCreateGRSBridge();
+			if (grsBridge)
+			{
+				if (enable && !m_s_bGRSBridgeApplied)
+				{
+					grsBridge.Apply();
+					m_s_bGRSBridgeApplied = true;
+				}
+				else if (!enable && m_s_bGRSBridgeApplied)
+				{
+					grsBridge.Revert();
+					m_s_bGRSBridgeApplied = false;
+				}
+			}
+		}
+
+		// 2. RHS Status Quo: toggle RHS_SetTemporaryNVState on local SCR_PlayerController
+		if (m_s_bRHSAvailable && enable != m_s_bRHSBridgeApplied)
+		{
+			SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
+			if (pc && GetGame().GetScriptModule())
+			{
+				GetGame().GetScriptModule().Call(pc, "RHS_SetTemporaryNVState", true, null, enable);
+				m_s_bRHSBridgeApplied = enable;
+			}
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -106,6 +260,8 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 		if (!world)
 			return;
 
+		HookEditorLifecycleEvents();
+
 		const int cameraId = world.GetCurrentCameraId();
 
 		if (enable)
@@ -117,6 +273,7 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 				return;
 			}
 
+			SyncExternalNVSystems(true);
 			world.SetCameraPostProcessEffect(cameraId, NV_HDR_SLOT, PostProcessEffectType.HDR, mat);
 			m_s_bEffectApplied = true;
 			m_s_iAppliedCameraId = cameraId;
@@ -125,6 +282,8 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 		}
 		else
 		{
+			SyncExternalNVSystems(false);
+
 			if (m_s_bEffectApplied)
 			{
 				world.SetCameraPostProcessEffect(cameraId, NV_HDR_SLOT, PostProcessEffectType.HDR, NORMAL_HDR);
@@ -167,11 +326,15 @@ class ATH_NightVisionToolbarAction : SCR_BaseToggleToolbarAction
 	override void Track()
 	{
 		Toggle(m_s_bNVActive, m_s_bNVActive);
-		
+
 		// Only re-apply if the active camera changed (e.g. re-entering GM) or the material changed.
 		// Calling SetCameraPostProcessEffect on the same camera during toolbar rebuilds reloads HDR and causes a bright flash.
 		if (m_s_bNVActive)
 		{
+			CheckExternalNVMods();
+			if ((m_s_bGRSAvailable && !m_s_bGRSBridgeApplied) || (m_s_bRHSAvailable && !m_s_bRHSBridgeApplied))
+				SyncExternalNVSystems(true);
+
 			const BaseWorld world = GetGame().GetWorld();
 			if (world)
 			{
