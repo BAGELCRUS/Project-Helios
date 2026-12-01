@@ -4,9 +4,9 @@ GenericEntity : "{EE263052AA21FFC6}Prefabs/Intel/ATHENA_IntelSpawnerModule.et" {
   SCR_EditableEntityComponent "{6AE36D82FB7FC87A}" : "{996046FE206C699A}Prefabs/Editor/Components/Default_SCR_EditableEntityComponent.ct" {
    m_EntityType SYSTEM
    m_UIInfo SCR_EditableEntityUIInfo "{5298E609432D192D}" {
-    Name "(ATHENA_IntelSpawnerModule)"
-    Icon "{E0E7B854470821EB}UI/Textures/EditorPreviews/System/editorPreviewTemplate.edds"
-    m_Image ""
+    Name "Intel Module"
+    Icon "{33A935ACB0054E87}UI/Imageset/Icons/spawnable_intel_module_icon.edds"
+    m_Image "{33A935ACB0054E87}UI/Imageset/Icons/spawnable_intel_module_icon.edds"
     m_aAuthoredLabels {
     }
     m_aAutoLabels {
