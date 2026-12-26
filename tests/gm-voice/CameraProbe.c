@@ -33,6 +33,11 @@ modded class SCR_EditorManagerEntity
 
 		SCR_VoNComponent voice = SCR_VoNComponent.Cast(FindComponent(SCR_VoNComponent));
 		voice.ATH_SampleListener(GetPlayerID());
+		if (IsOpened() && GetOrigin()[0] == 2200 && FindModeEntity(EEditorMode.EDIT))
+		{
+			Print("[GM voice] revoking edit");
+			RemoveEditorModes(EEditorModeAccess.BASE, EEditorMode.EDIT);
+		}
 	}
 
 	override void EOnFrame(IEntity owner, float timeSlice)
@@ -48,13 +53,6 @@ modded class SCR_EditorManagerEntity
 
 		if (!IsOpened())
 		{
-			if (m_iATHStep == 5)
-			{
-				Print("[GM voice] finished");
-				m_iATHStep++;
-				return;
-			}
-
 			if (GetCurrentMode() != EEditorMode.EDIT)
 				SetCurrentMode(EEditorMode.EDIT);
 			else if (CanOpen())

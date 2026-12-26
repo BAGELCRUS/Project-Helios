@@ -32,15 +32,28 @@ modded class SCR_CameraEditorComponent
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected void ATH_DisconnectRemoteVoice()
+	{
+		if (!m_ATHRemoteVoice)
+			return;
+
+		m_ATHRemoteVoice.DisconnectEditorFromVoNSystem();
+		m_ATHRemoteVoice = null;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	override protected void EOnEditorDeactivateServer()
 	{
-		if (m_ATHRemoteVoice)
-		{
-			m_ATHRemoteVoice.DisconnectEditorFromVoNSystem();
-			m_ATHRemoteVoice = null;
-		}
-
+		ATH_DisconnectRemoteVoice();
 		super.EOnEditorDeactivateServer();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override protected void EOnEditorDeleteServer()
+	{
+		// Revoking GM access can delete the active mode without deactivating it.
+		ATH_DisconnectRemoteVoice();
+		super.EOnEditorDeleteServer();
 	}
 
 	//------------------------------------------------------------------------------------------------

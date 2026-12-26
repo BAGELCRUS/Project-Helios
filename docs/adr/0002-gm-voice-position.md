@@ -15,8 +15,9 @@ Reopening the editor gave it the previous camera position.
 ## Decision
 
 Use the camera component on the player's existing edit mode. Register the
-remote editor's voice component on the server during that mode and disconnect
-it on deactivation. A local host already does this when opening the editor.
+remote editor's voice component on the server during that mode. Disconnect
+it on deactivation or deletion. Revoking GM access can delete the mode
+without deactivating it. A local host already connects its own editor.
 
 Send the camera position to the server at most ten times per second. Only
 the owning client can send the update. Accept it only for the current,
@@ -41,5 +42,7 @@ and would fail before the first spawn.
 
 Reforger 1.9.0.42, Game Master Arland, dedicated server and one client.
 The [position test](../../tests/gm-voice/README.md) failed without the change
-at the first stop. With it, the server's active voice entity followed all
-three stops and cleared on both closes. This test runs with audio disabled.
+at the first stop. With it, the server's active editor followed the camera
+and cleared on both closes. The removal check also caught a stale voice
+reference after the GM lost edit access. These checks run with audio disabled.
+They cannot confirm native voice registration or playback.

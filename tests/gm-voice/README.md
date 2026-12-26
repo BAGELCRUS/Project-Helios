@@ -12,12 +12,15 @@ node tests/gm-voice/run.mjs 'G:/Steam/steamapps/common'
 
 The runner starts a muted client and a loopback server on Game Master
 Arland. It copies ATHENA and ODIN Core into a temporary directory and adds
-the test script only to that copy. Never ship the test script. It grants
-edit mode to the test player.
+the test scripts only to that copy. Never ship the probes. They grant and
+revoke edit mode for the test player.
 
-The GM never spawns a character. The test moves the camera twice, closes GM,
-reopens it and moves again. It checks the server's active voice entity
-at each stop and both closes. The runner prints the log folder.
+The GM never spawns a character. The test checks the position of the active
+editor on the server at four camera stops and checks that it clears on both
+normal closes. At the last stop, the server revokes edit access with GM open.
+The test checks that ATHENA releases its reference to the voice component
+when the mode disappears. It cannot verify native voice registration or
+playback. The runner prints the log folder.
 
 ## Two-player audio check
 

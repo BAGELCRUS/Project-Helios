@@ -38,7 +38,10 @@ async function waitFor(file, marker) {
       if (child.failure) throw child.failure;
       if (child.exitCode !== null) throw Error(`Process exited before ${marker}. Check ${root}`);
     }
-    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(marker)) return;
+    if (fs.existsSync(file)) {
+      const log = fs.readFileSync(file, 'utf8');
+      if (typeof marker === 'string' ? log.includes(marker) : marker.test(log)) return;
+    }
     await delay(250);
   } while (Date.now() < deadline);
   throw Error(`Timed out waiting for ${marker} in ${file}`);
@@ -48,7 +51,10 @@ try {
   for (const name of ['ATHENA - Game Master overhaul', 'ODIN Core']) {
     fs.cpSync(path.join(here, '../../Addons', name), path.join(addons, name.split(' ')[0]), { recursive: true });
   }
-  fs.copyFileSync(path.join(here, 'CameraProbe.c'), path.join(addons, 'ATHENA/Scripts/Game/CameraProbe.c'));
+  const game = path.join(addons, 'ATHENA/Scripts/Game');
+  fs.copyFileSync(path.join(here, 'CameraProbe.c'), path.join(game, 'CameraProbe.c'));
+  const hasVoice = fs.existsSync(path.join(game, 'Editor/ATH_GMVoiceCamera.c'));
+  if (hasVoice) fs.copyFileSync(path.join(here, 'RemovalProbe.c'), path.join(game, 'RemovalProbe.c'));
   const server = start('server', 'Arma Reforger Server/ArmaReforgerServer.exe', [
     '-server', 'worlds/GameMaster/GM_Arland.ent', '-addr', endpoint, '-maxFPS', '40',
     '-worldSystemsConfig', '{8DDC2A311929D52F}Configs/Systems/GameMasterSystems.conf',
@@ -57,19 +63,20 @@ try {
   const client = start('client', 'Arma Reforger/ArmaReforgerSteam.exe', [
     '-client', endpoint, '-window', '-screenWidth', '800', '-screenHeight', '450', '-forceUpdate', '-maxFPS', '25',
   ]);
-  await waitFor(client, '[GM voice] finished');
+  await waitFor(client, '[GM voice] camera=<2200,160,1850>');
+  if (hasVoice) await waitFor(server, /\[GM voice\] revoking edit[\s\S]*\[GM voice\] closed/);
   const samples = fs.readFileSync(server, 'utf8');
   const output = samples + fs.readFileSync(client, 'utf8');
   const failure = output.match(/.*(?:SCRIPT +\(E\)|Virtual Machine Exception|unexpected character).*/);
   if (failure) throw Error(failure[0]);
   let offset = 0;
-  for (const step of [1200, 1400, 'closed', 1800, 'closed']) {
-    const expected = step === 'closed' ? step : `listener=<${step},160,1850>`;
+  for (const step of [1200, 1400, 'closed', 1800, 'closed', 2200, 'revoking edit', 'released on removal', 'closed']) {
+    const expected = typeof step === 'string' ? step : `listener=<${step},160,1850>`;
     offset = samples.indexOf('[GM voice] ' + expected, offset);
     if (offset < 0) throw Error(`Missing server sample: ${expected}`);
     offset++;
   }
-  console.log('PASS: unspawned GM listener followed both moves, closed, reopened, moved and closed. Audio was disabled.');
+  console.log('PASS: unspawned GM position, two closes, reopening and removal cleanup. Audio was disabled.');
 } finally {
   for (const child of processes.reverse()) {
     if (child.pid && child.exitCode === null) {
