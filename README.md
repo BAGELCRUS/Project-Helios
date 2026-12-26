@@ -46,7 +46,7 @@ Provides:
 - UI framework
 - Common utilities
 
-All HELIOS modules depend on ODIN Core.
+ATHENA and ATLAS currently depend on ODIN Core. See the [addon boundaries](docs/adr/0001-addon-boundaries.md) for details.
 
 ---
 
@@ -198,6 +198,8 @@ The project is designed with long-term maintainability and expansion in mind, al
 
 Community contributions are welcome.
 
+Start with the [contributor guide](AGENTS.md), [architecture decisions](docs/adr/README.md), and [scope records](docs/scope/README.md).
+
 If you'd like to contribute:
 
 - Open an issue before beginning major work.
@@ -217,4 +219,4 @@ Project HELIOS is actively under development. Interfaces, APIs, and module funct
 
 # License
 
-This project is released under the MIT License. See the `LICENSE` file for details.
+See the [Project HELIOS License](License.md) for terms of use and contribution.
