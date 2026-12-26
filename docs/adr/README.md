@@ -15,6 +15,12 @@ Statuses: `Accepted`, `Accepted (not confirmed in code)`, `Proposed`, `Supersede
 
 ## Index
 
+### ATHENA
+
+| ADR | Decision | Status | Date |
+| --- | --- | --- | --- |
+| [ADR-0002](0002-gm-voice-position.md) | Keep the server's voice listener at the active GM camera | Proposed | 2026-12-26 |
+
 ### Addons
 
 | ADR | Decision | Status | Date |

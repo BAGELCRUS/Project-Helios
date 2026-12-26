@@ -36,3 +36,5 @@ Each folder under `Addons/` is a separate Workbench project.
   changes, reproduce the issue with a dedicated server and a connected client,
   then repeat the steps with the fix. Include the results, any untested cases
   and the records changed in the pull request.
+- For [GM voice](tests/gm-voice/README.md), run the muted position check
+  and check actual speech with a second player. Report each result separately.
