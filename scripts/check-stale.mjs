@@ -126,6 +126,10 @@ if (args.includes('--claude-hook')) {
   let files = [];
   if (args.includes('--staged')) {
     files = gitChanged(repo, ['diff', '--cached', '--name-only', '--diff-filter=ACMRD']);
+  } else if (args.includes('--range')) {
+    const at = args.indexOf('--range');
+    const spec = args[at + 1];
+    if (spec) files = gitChanged(repo, ['diff', '--name-only', spec]);
   } else if (args.includes('--push')) {
     const pushAt = args.indexOf('--push');
     const nextArg = args[pushAt + 1];
