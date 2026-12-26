@@ -42,3 +42,26 @@ modded class SCR_MapMarkerWidgetComponent
 		return ret;
 	}
 }
+
+// Restore the label after all widget handlers finish, including addons that
+// reapply the zoom-out hide request after calling super.SetTextVisible.
+
+modded class SCR_MapMarkerEntryPlaced
+{
+	override void OnMapLayerChanged(notnull SCR_MapMarkerWidgetComponent widgetComp, int layerID)
+	{
+		super.OnMapLayerChanged(widgetComp, layerID);
+		if (layerID > 1)
+			widgetComp.SetTextVisible(true);
+	}
+}
+
+modded class SCR_MapMarkerEntryMilitary
+{
+	override void OnMapLayerChanged(notnull SCR_MapMarkerWidgetComponent widgetComp, int layerID)
+	{
+		super.OnMapLayerChanged(widgetComp, layerID);
+		if (layerID > 1)
+			widgetComp.SetTextVisible(true);
+	}
+}
