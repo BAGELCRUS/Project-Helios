@@ -5,8 +5,8 @@ GenericEntity : "{6AF4C2018B3E4D10}Prefabs/Systems/ATHENA_GrassCutterModule.et" 
    m_EntityType SYSTEM
    m_UIInfo SCR_EditableEntityUIInfo "{5298E609432D192D}" {
     Name "Grass Cutter"
-    Icon "{40F573CA035A2C92}UI/Imagesets/EffectModule/EffectTextures/32px/inside-32.edds"
-    m_Image "{40F573CA035A2C92}UI/Imagesets/EffectModule/EffectTextures/32px/inside-32.edds"
+    Icon "{3413EEDCFB2CDB71}UI/Textures/ScissorsIcon.edds"
+    m_Image "{3413EEDCFB2CDB71}UI/Textures/ScissorsIcon.edds"
     m_aAuthoredLabels {
     }
     m_aAutoLabels {
