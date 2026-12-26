@@ -41,6 +41,7 @@ and would fail before the first spawn.
 ## Evidence
 
 Reforger 1.9.0.42, Game Master Arland, dedicated server and one client.
+Implemented in [ATH_GMVoiceCamera.c](../../Addons/ATHENA%20-%20Game%20Master%20overhaul/Scripts/Game/Editor/ATH_GMVoiceCamera.c).
 The [position test](../../tests/gm-voice/README.md) failed without the change
 at the first stop. With it, the server's active editor followed the camera
 and cleared on both closes. The removal check also caught a stale voice

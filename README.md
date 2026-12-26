@@ -90,10 +90,6 @@ Planned features:
 
 AI Systems Overhaul.
 
-Planned features:
-
-- cedfefef
-
 ---
 
 ## HEPHAESTUS
@@ -141,10 +137,6 @@ Planned features:
 ## APOLLO
 
 Medical systems.
-
-Planned features:
-
-- effefefe
 
 ---
 
@@ -198,7 +190,7 @@ The project is designed with long-term maintainability and expansion in mind, al
 
 Community contributions are welcome.
 
-Start with the [contributor guide](AGENTS.md), [architecture decisions](docs/adr/README.md), and [scope records](docs/scope/README.md).
+Start with the [contributor guide](AGENTS.md). The [addon checklist](.agents/skills/helios-addon/SKILL.md) covers Workbench projects and verification. See [architecture decisions](docs/adr/README.md) and [scope records](docs/scope/README.md) for the reasons behind existing behavior.
 
 If you'd like to contribute:
 
