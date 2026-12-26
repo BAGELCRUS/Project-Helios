@@ -1,13 +1,9 @@
 name: Decision records
 
 on:
+  # A PR can move a linked addon or test file without touching the records.
   pull_request:
     branches: [main]
-    paths:
-      - 'docs/adr/**'
-      - 'docs/scope/**'
-      - 'scripts/decision-index.mjs'
-      - '.github/workflows/decision-records.yml'
 
 permissions:
   contents: read

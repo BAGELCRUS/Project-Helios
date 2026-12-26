@@ -22,24 +22,40 @@ const listedAreas = fs.existsSync(areasFile)
   : null;
 const scopeDecisions = ['In', 'Deferred', 'Out'];
 
+function checkLinks(where, text) {
+  const dir = path.dirname(path.join(repo, where));
+  for (const m of text.matchAll(/\]\((?![a-z][a-z0-9+.-]*:|#)([^)#\s]+)(#[^)]*)?\)/gi)) {
+    let target = m[1];
+    try { target = decodeURIComponent(target); } catch {}
+    if (!fs.existsSync(path.resolve(dir, target))) problems.push(`${where}: broken link ${m[1]}`);
+  }
+}
+
+for (const guide of ['README.md', 'AGENTS.md', '.agents/skills/helios-addon/SKILL.md']) {
+  const file = path.join(repo, guide);
+  if (fs.existsSync(file)) checkLinks(guide, fs.readFileSync(file, 'utf8'));
+  else problems.push(`${guide} is missing`);
+}
+
 function readRecords(folder, prefix, required) {
   const dir = path.join(repo, 'docs', folder);
   if (!fs.existsSync(dir)) { problems.push(`docs/${folder} is missing`); return []; }
   const records = [];
-  for (const file of fs.readdirSync(dir).filter((f) => /^\d{4}-.+\.md$/.test(f)).sort()) {
-    const text = fs.readFileSync(path.join(dir, file), 'utf8');
+  for (const file of fs.readdirSync(dir).sort()) {
+    if (file === 'README.md' || !/\.md$/i.test(file)) continue;
     const where = `docs/${folder}/${file}`;
+    if (!/^\d{4}-.+\.md$/.test(file)) {
+      problems.push(`${where}: name the record NNNN-short-title.md`);
+      continue;
+    }
+    const text = fs.readFileSync(path.join(dir, file), 'utf8');
     const title = text.match(new RegExp(`^# ${prefix}-(\\d{4}): (.+)$`, 'm'));
     if (!title) { problems.push(`${where}: first heading must be "# ${prefix}-NNNN: <decision>"`); continue; }
     if (title[1] !== file.slice(0, 4)) problems.push(`${where}: heading number ${title[1]} does not match the file name`);
     const fields = {};
     for (const m of text.matchAll(/^- \*\*([^*]+):\*\* (.+)$/gm)) fields[m[1]] ??= m[2].trim();
     for (const name of required) if (!fields[name]) problems.push(`${where}: missing "- **${name}:**" field`);
-    for (const m of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)(#[^)]*)?\)/g)) {
-      let target = m[1];
-      try { target = decodeURIComponent(target); } catch {}
-      if (!fs.existsSync(path.resolve(dir, target))) problems.push(`${where}: broken link ${m[1]}`);
-    }
+    checkLinks(where, text);
     records.push({ id: `${prefix}-${title[1]}`, number: title[1], file, title: title[2].trim(), fields, where });
   }
   const seen = new Map();
@@ -89,6 +105,7 @@ function update(folder, marker, generated) {
   const at = text.search(new RegExp(`^(?:${marker})$`, 'm'));
   if (at < 0) { problems.push(`docs/${folder}/README.md: missing the "${marker}" heading`); return; }
   const next = text.slice(0, at) + generated + '\n';
+  checkLinks(`docs/${folder}/README.md`, next);
   if (next === text) return;
   if (check) problems.push(`docs/${folder}/README.md: index is stale; run ${self}`);
   else { fs.writeFileSync(file, next.replace(/\n/g, eol)); console.log(`Updated docs/${folder}/README.md`); }
