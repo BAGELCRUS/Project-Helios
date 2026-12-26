@@ -23,9 +23,7 @@ modded class SCR_BaseGameMode
 		// Make sure ODIN is loaded (check if manager exists)
 		if (ODIN_SettingsManager.GetInstance())
 		{
-			// The ResourceName should point to the ATLAS settings layout. 
-			// We use a dummy path for now; the user will update this in Workbench.
-			ODIN_SettingsManager.GetInstance().RegisterMod("ATLAS", "ATLAS - Map Improvements", "{A494571E7E2CF53D}UI/layouts/Map/AtlasSettings.layout");
+			ODIN_SettingsManager.GetInstance().RegisterMod("ATLAS", "ATLAS - Map Improvements", "{A494571E7E2CF53D}UI/layouts/AtlasSettings.layout");
 		}
 	}
 }
