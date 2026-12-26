@@ -16,7 +16,7 @@ check_commit() {
     node "$tmp/scripts/decision-index.mjs" --check --root "$tmp" || status=$?
   fi
   if [ "$status" -eq 0 ] && [ -f "$tmp/scripts/roadmap-context.test.mjs" ]; then
-    node --test "$tmp/scripts/roadmap-context.test.mjs" || status=$?
+    (unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX; node --test "$tmp/scripts/roadmap-context.test.mjs") || status=$?
   fi
   rm -rf "$tmp"
   if [ "$status" -ne 0 ]; then

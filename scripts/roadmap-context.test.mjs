@@ -29,6 +29,14 @@ function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+function cleanGitEnv(overrides = {}) {
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!/^GIT_/i.test(key)) env[key] = value;
+  }
+  return { ...env, ...overrides };
+}
+
 function findExecutableDir(cmd) {
   const pathEntries = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
   const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
@@ -241,8 +249,8 @@ test('missing gh with a real GitHub remote reaches gh execution path and degrade
     assert.match(res.summary, /Open issues: unavailable/);
 
     // 2. Subprocess test: real git repo with GitHub origin remote, PATH has node + git (no gh).
-    execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
-    execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/BAGELCRUS/Project-Helios.git'], { cwd: tmpRepo, stdio: 'ignore' });
+    execFileSync('git', ['init'], { cwd: tmpRepo, env: cleanGitEnv(), stdio: 'ignore' });
+    execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/BAGELCRUS/Project-Helios.git'], { cwd: tmpRepo, env: cleanGitEnv(), stdio: 'ignore' });
 
     const nodeDir = path.dirname(process.execPath);
     const gitDir = findExecutableDir('git');
@@ -250,7 +258,7 @@ test('missing gh with a real GitHub remote reaches gh execution path and degrade
     const stdout = execFileSync(
       process.execPath,
       [path.join(REPO_ROOT, 'scripts', 'roadmap-context.mjs'), '--claude-hook', '--refresh', '--root', tmpRepo],
-      { encoding: 'utf8', env: { ...process.env, PATH: restrictedPath } },
+      { encoding: 'utf8', env: cleanGitEnv({ PATH: restrictedPath }) },
     );
     const parsed = JSON.parse(stdout);
     assert.equal(parsed.hookSpecificOutput.hookEventName, 'SessionStart');
@@ -343,8 +351,8 @@ test('boundary file detection, stale cache check, payload cwd, and Write create/
     // Hook payload cwd overrides CLAUDE_PROJECT_DIR and tool_response.type controls Write new-file detection.
     const fakeWorktree = makeTempDir('helios-hook-wt-');
     try {
-      execFileSync('git', ['init'], { cwd: fakeWorktree, stdio: 'ignore' });
-      execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/BAGELCRUS/Project-Helios.git'], { cwd: fakeWorktree, stdio: 'ignore' });
+      execFileSync('git', ['init'], { cwd: fakeWorktree, env: cleanGitEnv(), stdio: 'ignore' });
+      execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/BAGELCRUS/Project-Helios.git'], { cwd: fakeWorktree, env: cleanGitEnv(), stdio: 'ignore' });
       assert.equal(resolveHookRepoRoot({ cwd: fakeWorktree }, tmp).toLowerCase(), path.resolve(fakeWorktree).toLowerCase());
 
       // Write create on top-boundary config fires nudge using payload.cwd even when CLAUDE_PROJECT_DIR points elsewhere.
@@ -353,7 +361,7 @@ test('boundary file detection, stale cache check, payload cwd, and Write create/
         [path.join(REPO_ROOT, 'scripts', 'check-stale.mjs'), '--claude-hook', '--cache-file', cachePath],
         {
           encoding: 'utf8',
-          env: { ...process.env, CLAUDE_PROJECT_DIR: tmp },
+          env: cleanGitEnv({ CLAUDE_PROJECT_DIR: tmp }),
           input: JSON.stringify({
             cwd: fakeWorktree,
             tool_name: 'Write',
@@ -373,7 +381,7 @@ test('boundary file detection, stale cache check, payload cwd, and Write create/
         [path.join(REPO_ROOT, 'scripts', 'check-stale.mjs'), '--claude-hook', '--cache-file', cachePath],
         {
           encoding: 'utf8',
-          env: { ...process.env, CLAUDE_PROJECT_DIR: tmp },
+          env: cleanGitEnv({ CLAUDE_PROJECT_DIR: tmp }),
           input: JSON.stringify({
             cwd: fakeWorktree,
             tool_name: 'Write',
