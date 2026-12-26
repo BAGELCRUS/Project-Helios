@@ -1,13 +1,25 @@
 name: Decision records
 
 on:
+  # Keep CI minimal for free GitHub accounts; local pre-push hooks cover every push.
   pull_request:
     branches: [main]
     paths:
-      - 'docs/adr/**'
-      - 'docs/scope/**'
-      - 'scripts/decision-index.mjs'
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - '.agents/**'
+      - '.githooks/**'
+      - '.claude/**'
+      - 'scripts/**'
       - '.github/workflows/decision-records.yml'
+      - 'tests/**/README.md'
+      - 'Addons/*/addon.gproj'
+
+concurrency:
+  group: decision-records-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
