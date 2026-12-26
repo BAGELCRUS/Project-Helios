@@ -22,16 +22,47 @@ const listedAreas = fs.existsSync(areasFile)
   : null;
 const scopeDecisions = ['In', 'Deferred', 'Out'];
 
+function stripCode(text) {
+  return text
+    .replace(/^[ \t]{0,3}([`~]{3,}).*\r?\n[\s\S]*?^[ \t]{0,3}\1[ \t]*$/gm, '')
+    .replace(/(`+)[\s\S]*?\1/g, '');
+}
+
+function existsExact(targetPath) {
+  if (!fs.existsSync(targetPath)) return false;
+  const rel = path.relative(repo, targetPath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return true;
+  if (!rel) return true;
+  let cur = repo;
+  for (const seg of rel.split(path.sep)) {
+    if (!fs.readdirSync(cur).includes(seg)) return false;
+    cur = path.join(cur, seg);
+  }
+  return true;
+}
+
+function checkTarget(where, rawTarget, dir) {
+  if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(rawTarget)) return;
+  const withoutFrag = rawTarget.split('#')[0].split('?')[0];
+  if (!withoutFrag) return;
+  let target = withoutFrag;
+  try { target = decodeURIComponent(target); } catch {}
+  const resolved = target.startsWith('/') ? path.resolve(repo, target.slice(1)) : path.resolve(dir, target);
+  if (!existsExact(resolved)) problems.push(`${where}: broken link ${rawTarget}`);
+}
+
 function checkLinks(where, text) {
   const dir = path.dirname(path.join(repo, where));
-  for (const m of text.matchAll(/\]\((?![a-z][a-z0-9+.-]*:|#)([^)#\s]+)(#[^)]*)?\)/gi)) {
-    let target = m[1];
-    try { target = decodeURIComponent(target); } catch {}
-    if (!fs.existsSync(path.resolve(dir, target))) problems.push(`${where}: broken link ${m[1]}`);
+  const clean = stripCode(text);
+  for (const m of clean.matchAll(/\]\(\s*(?:<([^>\r\n]+)>|((?:[^\s()]|\([^\s()]*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g)) {
+    checkTarget(where, m[1] ?? m[2], dir);
+  }
+  for (const m of clean.matchAll(/^[ \t]{0,3}\[[^\]]+\]:[ \t]*(?:\r?\n[ \t]*)?(?:<([^>\r\n]+)>|([^\s]+))/gm)) {
+    checkTarget(where, m[1] ?? m[2], dir);
   }
 }
 
-for (const guide of ['README.md', 'AGENTS.md', '.agents/skills/helios-addon/SKILL.md']) {
+for (const guide of ['README.md', 'AGENTS.md', '.agents/skills/helios-addon/SKILL.md', 'tests/gm-voice/README.md']) {
   const file = path.join(repo, guide);
   if (fs.existsSync(file)) checkLinks(guide, fs.readFileSync(file, 'utf8'));
   else problems.push(`${guide} is missing`);
@@ -44,7 +75,7 @@ function readRecords(folder, prefix, required) {
   for (const file of fs.readdirSync(dir).sort()) {
     if (file === 'README.md' || !/\.md$/i.test(file)) continue;
     const where = `docs/${folder}/${file}`;
-    if (!/^\d{4}-.+\.md$/.test(file)) {
+    if (!/^\d{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/.test(file)) {
       problems.push(`${where}: name the record NNNN-short-title.md`);
       continue;
     }

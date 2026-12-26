@@ -1,7 +1,7 @@
 # SCOPE-0002: Make Game Master placement budgets optional
 
 - **Decision:** In
-- **Date:** 2026-08-10
+- **Date:** 2026-12-26
 - **Area:** ATHENA
 - **Revisit when:** The default changes or campaign building needs its own budget policy.
 - **Related:** [Game settings](../../Addons/ATHENA%20-%20Game%20Master%20overhaul/Configs/Editor/AttributeLists/Edit.conf), [Budget toggle](../../Addons/ATHENA%20-%20Game%20Master%20overhaul/Scripts/Game/Editor/Attributes/ATH_ToggleBudgetsEditorAttribute.c)

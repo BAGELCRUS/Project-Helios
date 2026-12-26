@@ -16,7 +16,7 @@ A scope record states one product call about this project: a feature or behavior
 | Record | Scope call | Area | Date |
 | --- | --- | --- | --- |
 | [SCOPE-0001](0001-gm-local-voice.md) | Hear local speech at the Game Master camera | ATHENA | 2026-12-26 |
-| [SCOPE-0002](0002-gm-budgets.md) | Make Game Master placement budgets optional | ATHENA | 2026-08-10 |
+| [SCOPE-0002](0002-gm-budgets.md) | Make Game Master placement budgets optional | ATHENA | 2026-12-26 |
 | [SCOPE-0003](0003-notification-filters.md) | Let each player filter notifications by category | IRIS | 2026-12-26 |
 
 ## Deferred

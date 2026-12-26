@@ -53,6 +53,3 @@ setup and session notes out of project records.
   and the records changed in the pull request.
 - For [GM voice](tests/gm-voice/README.md), run the muted position check
   and check actual speech with a second player. Report each result separately.
-- For delegated work, end the handoff with **Decisions recorded** and the
-  records changed or `none`. Before integrating, check that each lasting
-  decision has a record and each test claim has evidence.

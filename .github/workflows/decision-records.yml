@@ -1,7 +1,9 @@
 name: Decision records
 
 on:
-  # A PR can move a linked addon or test file without touching the records.
+  # A commit or PR can move a linked addon or test file without touching the records.
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
 
