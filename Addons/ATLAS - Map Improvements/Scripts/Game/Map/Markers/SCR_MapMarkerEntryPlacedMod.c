@@ -18,10 +18,14 @@ modded class SCR_MapMarkerWidgetComponent
 
 	//------------------------------------------------------------------------------------------------
 	// Intercept SetTextVisible (which is called by the game when zooming in/out to hide text).
-	// We force the state to true so zooming out never hides it.
+	// Chain to super so vanilla and other mods stay in sync, then force m_bShowText and the
+	// text widget visible so zooming out never hides it.
 	override void SetTextVisible(bool state)
 	{
-		if (m_bShowText && m_wMarkerText)
+		super.SetTextVisible(state);
+		m_bShowText = true;
+
+		if (m_wMarkerText)
 			m_wMarkerText.SetVisible(true);
 	}
 
