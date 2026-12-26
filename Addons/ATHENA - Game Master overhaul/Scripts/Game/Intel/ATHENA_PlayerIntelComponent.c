@@ -325,22 +325,7 @@ class ATHENA_PlayerIntelComponent : ScriptComponent
 
 			foreach (int pid : players)
 			{
-				bool isGM = false;
-				if (editorCore)
-				{
-					SCR_EditorManagerEntity editorMgr = editorCore.GetEditorManager(pid);
-					if (editorMgr && !editorMgr.IsLimited())
-						isGM = true;
-				}
-
-				if (!isGM && playerManager.HasPlayerRole(pid, EPlayerRole.ADMINISTRATOR))
-					isGM = true;
-				if (!isGM && playerManager.HasPlayerRole(pid, EPlayerRole.SESSION_ADMINISTRATOR))
-					isGM = true;
-				if (!isGM && playerManager.HasPlayerRole(pid, EPlayerRole.GAME_MASTER))
-					isGM = true;
-
-				if (!isGM)
+				if (!CanPlayerManageIntelServer(pid))
 					continue;
 
 				PlayerController pc = playerManager.GetPlayerController(pid);
@@ -352,6 +337,31 @@ class ATHENA_PlayerIntelComponent : ScriptComponent
 					gmPic.NotifyGMPingToOwner(sourcePlayerId, collectorName, title, pingPos);
 			}
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Server-side check that a player has Game Master or admin authority to create/edit Intel.
+	protected static bool CanPlayerManageIntelServer(int playerId)
+	{
+		if (playerId <= 0)
+			return false;
+
+		PlayerManager playerManager = GetGame().GetPlayerManager();
+		if (playerManager)
+		{
+			if (SCR_Global.IsAdmin(playerId) || playerManager.HasPlayerRole(playerId, EPlayerRole.GAME_MASTER))
+				return true;
+		}
+
+		SCR_EditorManagerCore editorCore = SCR_EditorManagerCore.Cast(SCR_EditorManagerCore.GetInstance(SCR_EditorManagerCore));
+		if (editorCore)
+		{
+			SCR_EditorManagerEntity editorMgr = editorCore.GetEditorManager(playerId);
+			if (editorMgr && !editorMgr.IsLimited())
+				return true;
+		}
+
+		return false;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -390,6 +400,16 @@ class ATHENA_PlayerIntelComponent : ScriptComponent
 		int packedFlags
 	)
 	{
+		if (!Replication.IsServer())
+			return;
+
+		PlayerController pc = PlayerController.Cast(GetOwner());
+		if (!pc || !CanPlayerManageIntelServer(pc.GetPlayerId()))
+		{
+			Print("ATHENA_PlayerIntelComponent Server: Rejected unauthorized RpcAsk_UpdateIntel request.", LogLevel.WARNING);
+			return;
+		}
+
 		ATHENA_IntelComponent intelComp = ATHENA_IntelComponent.Cast(Replication.FindItem(intelId));
 		if (!intelComp)
 		{
@@ -443,6 +463,16 @@ class ATHENA_PlayerIntelComponent : ScriptComponent
 		int packedFlags
 	)
 	{
+		if (!Replication.IsServer())
+			return;
+
+		PlayerController pc = PlayerController.Cast(GetOwner());
+		if (!pc || !CanPlayerManageIntelServer(pc.GetPlayerId()))
+		{
+			Print("ATHENA_PlayerIntelComponent Server: Rejected unauthorized RpcAsk_SpawnConfiguredIntel request.", LogLevel.WARNING);
+			return;
+		}
+
 		ATHENA_IntelSpawnerComponent spawnerComp = ATHENA_IntelSpawnerComponent.Cast(Replication.FindItem(spawnerId));
 		if (!spawnerComp)
 		{
