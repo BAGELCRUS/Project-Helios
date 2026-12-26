@@ -9,10 +9,118 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { extractLocalTargets, runDecisionIndex } from './decision-index.mjs';
+import { readRoadmapCache, resolveCachePath } from './roadmap-context.mjs';
 
 const toPosix = (p) => p.split(path.sep).join('/');
 const isDoc = (rel) => /^(docs\/(adr|scope)\/|README\.md$|AGENTS\.md$|CLAUDE\.md$|\.agents\/skills\/helios-addon\/SKILL\.md$|tests\/gm-voice\/README\.md$)/.test(rel);
+
+const ADDON_PATTERNS = {
+  ODIN: /\bodin\b/i,
+  ATHENA: /\bathena\b/i,
+  IRIS: /\biris\b/i,
+  ATLAS: /\batlas\b/i,
+  APOLLO: /\bapollo\b/i,
+  ARES: /\b(?:ares|aries)\b/i,
+  HEPHAESTUS: /\bhephaestus\b/i,
+};
+
+const STATIC_BOUNDARY_PATTERNS = [
+  /^Addons\/[^/]+\/addon\.gproj$/i,
+  /^Addons\/[^/]+\/Configs\/Editor\/AttributeLists\/Edit\.conf$/i,
+  /^Addons\/[^/]+\/Configs\/System\/ActionContext\/[^/]+\.conf$/i,
+  /^Addons\/[^/]+\/(?:.*\/)?ODIN_SettingsManager\.c$/i,
+];
+
+const TOP_BOUNDARY_NEW_FILE_PATTERN = /^Addons\/[^/]+\/(?:Scripts\/Game\/[^/]+\.c|Configs\/(?:[^/]+\/)?[^/]+\.conf)$/i;
+
+export function extractAddonKey(rel) {
+  const match = toPosix(rel).match(/^Addons\/([^/]+)\//i);
+  if (!match) return null;
+  const folder = match[1];
+  for (const [key, pattern] of Object.entries(ADDON_PATTERNS)) {
+    if (pattern.test(folder)) return key;
+  }
+  return null;
+}
+
+function isUntrackedInHead(repo, rel) {
+  try {
+    const out = execFileSync('git', ['ls-tree', '--name-only', 'HEAD', '--', rel], {
+      cwd: repo,
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return out.trim().length === 0;
+  } catch {
+    return false;
+  }
+}
+
+export function isBoundaryFile(repo, rel, { toolName = '', isNewFile = null } = {}) {
+  const normalized = toPosix(rel).replace(/^\.\//, '');
+  if (STATIC_BOUNDARY_PATTERNS.some((pattern) => pattern.test(normalized))) {
+    return true;
+  }
+  if (TOP_BOUNDARY_NEW_FILE_PATTERN.test(normalized)) {
+    if (typeof isNewFile === 'boolean') return isNewFile;
+    if (toolName === 'Edit') return false;
+    return isUntrackedInHead(repo, normalized);
+  }
+  return false;
+}
+
+export function matchCachedRoadmapIssues(addonKey, issues) {
+  if (!addonKey || !Array.isArray(issues) || !issues.length) return [];
+  const byNum = new Map();
+  for (const issue of issues) {
+    if (issue && issue.number != null) byNum.set(Number(issue.number), issue);
+  }
+
+  const matchesPattern = (issue, pattern, seen = new Set()) => {
+    if (!issue || seen.has(issue.number)) return false;
+    seen.add(issue.number);
+    const labelText = Array.isArray(issue.labels)
+      ? issue.labels.map((l) => (typeof l === 'string' ? l : l?.name)).filter(Boolean).join(' ')
+      : '';
+    if (pattern.test(`${issue.title || ''} ${labelText}`)) return true;
+    const parentNum = issue.parent?.number;
+    if (parentNum != null && byNum.has(Number(parentNum))) {
+      return matchesPattern(byNum.get(Number(parentNum)), pattern, seen);
+    }
+    return false;
+  };
+
+  if (addonKey === 'ODIN') {
+    const direct = issues.filter((issue) => matchesPattern(issue, ADDON_PATTERNS.ODIN));
+    if (direct.length) return direct;
+    const anyModule = /\b(?:athena|iris|atlas|apollo|ares|aries|hephaestus)\b/i;
+    return issues.filter((issue) => matchesPattern(issue, anyModule));
+  }
+
+  const pattern = ADDON_PATTERNS[addonKey];
+  if (!pattern) return [];
+  return issues.filter((issue) => matchesPattern(issue, pattern));
+}
+
+export function buildRoadmapNudge(repo, rel, { toolName = '', cachePath = undefined, isNewFile = null } = {}) {
+  if (!isBoundaryFile(repo, rel, { toolName, isNewFile })) return null;
+  const addonKey = extractAddonKey(rel);
+  if (!addonKey) return null;
+
+  const resolvedCache = cachePath !== undefined ? cachePath : resolveCachePath(repo);
+  const cache = readRoadmapCache(resolvedCache);
+  if (!cache || !Array.isArray(cache.issues) || !cache.issues.length) return null;
+
+  const matches = matchCachedRoadmapIssues(addonKey, cache.issues);
+  if (!matches.length) return null;
+
+  const shown = matches.slice(0, 5).map((issue) => `#${issue.number} (${issue.title})`).join(', ');
+  const extra = matches.length > 5 ? `, +${matches.length - 5} more` : '';
+  return `Roadmap boundary (${addonKey}): open issues ${shown}${extra}. Check forward compatibility before changing this seam.`;
+}
 
 function listDocSources(repo) {
   const docs = ['.agents/skills/helios-addon/SKILL.md', 'AGENTS.md', 'tests/gm-voice/README.md'];
@@ -74,12 +182,14 @@ function gitChanged(repo, gitArgs) {
   }
 }
 
-function runClaudeHook(repo) {
+function runClaudeHook(repo, { cachePath = undefined } = {}) {
   let input = '';
   process.stdin.on('data', (chunk) => { input += chunk; });
   process.stdin.on('end', () => {
-    let filePath = '';
-    try { filePath = JSON.parse(input).tool_input?.file_path ?? ''; } catch { return; }
+    let payload = null;
+    try { payload = JSON.parse(input); } catch { return; }
+    const filePath = payload?.tool_input?.file_path ?? '';
+    const toolName = payload?.tool_name ?? '';
     if (!filePath) return;
 
     const messages = [];
@@ -103,6 +213,8 @@ function runClaudeHook(repo) {
         for (const n of notes) {
           messages.push(`${n.file} is referenced by ${n.docs.join(', ')}. Check if those docs need an update before pushing.`);
         }
+        const roadmapNudge = buildRoadmapNudge(repo, rel, { toolName, cachePath });
+        if (roadmapNudge) messages.push(roadmapNudge);
       }
     }
 
@@ -116,38 +228,42 @@ function runClaudeHook(repo) {
   });
 }
 
-const args = process.argv.slice(2);
-const rootAt = args.indexOf('--root');
-const repo = path.resolve(rootAt >= 0 ? args[rootAt + 1] : (process.env.CLAUDE_PROJECT_DIR || process.cwd()));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const rootAt = args.indexOf('--root');
+  const cacheAt = args.indexOf('--cache-file');
+  const repo = path.resolve(rootAt >= 0 ? args[rootAt + 1] : (process.env.CLAUDE_PROJECT_DIR || process.cwd()));
+  const cachePath = cacheAt >= 0 && args[cacheAt + 1] ? path.resolve(args[cacheAt + 1]) : undefined;
 
-if (args.includes('--claude-hook')) {
-  runClaudeHook(repo);
-} else {
-  let files = [];
-  if (args.includes('--staged')) {
-    files = gitChanged(repo, ['diff', '--cached', '--name-only', '--diff-filter=ACMRD']);
-  } else if (args.includes('--range')) {
-    const at = args.indexOf('--range');
-    const spec = args[at + 1];
-    if (spec) files = gitChanged(repo, ['diff', '--name-only', spec]);
-  } else if (args.includes('--push')) {
-    const pushAt = args.indexOf('--push');
-    const nextArg = args[pushAt + 1];
-    const baseRef = nextArg && !nextArg.startsWith('--') ? nextArg : null;
-    files = baseRef
-      ? gitChanged(repo, ['diff', '--name-only', `${baseRef}...HEAD`])
-      : gitChanged(repo, ['diff', '--name-only', 'HEAD~1..HEAD']);
-  } else if (args.includes('--files')) {
-    const filesAt = args.indexOf('--files');
-    for (let i = filesAt + 1; i < args.length; i++) {
-      if (args[i] === '--root') { i++; continue; }
-      files.push(args[i]);
+  if (args.includes('--claude-hook')) {
+    runClaudeHook(repo, { cachePath });
+  } else {
+    let files = [];
+    if (args.includes('--staged')) {
+      files = gitChanged(repo, ['diff', '--cached', '--name-only', '--diff-filter=ACMRD']);
+    } else if (args.includes('--range')) {
+      const at = args.indexOf('--range');
+      const spec = args[at + 1];
+      if (spec) files = gitChanged(repo, ['diff', '--name-only', spec]);
+    } else if (args.includes('--push')) {
+      const pushAt = args.indexOf('--push');
+      const nextArg = args[pushAt + 1];
+      const baseRef = nextArg && !nextArg.startsWith('--') ? nextArg : null;
+      files = baseRef
+        ? gitChanged(repo, ['diff', '--name-only', `${baseRef}...HEAD`])
+        : gitChanged(repo, ['diff', '--name-only', 'HEAD~1..HEAD']);
+    } else if (args.includes('--files')) {
+      const filesAt = args.indexOf('--files');
+      for (let i = filesAt + 1; i < args.length; i++) {
+        if (args[i] === '--root' || args[i] === '--cache-file') { i++; continue; }
+        files.push(args[i]);
+      }
     }
-  }
 
-  const notes = findAffectedDocs(repo, files);
-  if (notes.length) {
-    console.log('Staleness check (advisory): these changed files are cited by repo docs:');
-    for (const n of notes) console.log(`  - ${n.file} -> check ${n.docs.join(', ')}`);
+    const notes = findAffectedDocs(repo, files);
+    if (notes.length) {
+      console.log('Staleness check (advisory): these changed files are cited by repo docs:');
+      for (const n of notes) console.log(`  - ${n.file} -> check ${n.docs.join(', ')}`);
+    }
   }
 }
