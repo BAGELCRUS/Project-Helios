@@ -30,5 +30,7 @@ resources from addons that players might not have installed.
 ## Evidence
 
 The [development philosophy](../../README.md#development-philosophy)
-describes this split. Under `Addons/`, compare the five manifests with
-`ODIN_SettingsManager.c`, `ATH_Init.c` and `ATLAS_Init.c`.
+describes this split. Compare the
+[ODIN Core manifest](../../Addons/ODIN%20Core/addon.gproj) and the other four
+manifests under `Addons/` with `ODIN_SettingsManager.c`, `ATH_Init.c` and
+`ATLAS_Init.c`.

@@ -36,7 +36,9 @@ function readRecords(folder, prefix, required) {
     for (const m of text.matchAll(/^- \*\*([^*]+):\*\* (.+)$/gm)) fields[m[1]] ??= m[2].trim();
     for (const name of required) if (!fields[name]) problems.push(`${where}: missing "- **${name}:**" field`);
     for (const m of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)(#[^)]*)?\)/g)) {
-      if (!fs.existsSync(path.resolve(dir, m[1]))) problems.push(`${where}: broken link ${m[1]}`);
+      let target = m[1];
+      try { target = decodeURIComponent(target); } catch {}
+      if (!fs.existsSync(path.resolve(dir, target))) problems.push(`${where}: broken link ${m[1]}`);
     }
     records.push({ id: `${prefix}-${title[1]}`, number: title[1], file, title: title[2].trim(), fields, where });
   }
