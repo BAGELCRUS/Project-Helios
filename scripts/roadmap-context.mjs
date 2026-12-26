@@ -3,6 +3,7 @@
 // unmerged remote branches, and local ADR/scope index entries into a compact summary.
 // Usage:
 //   node scripts/roadmap-context.mjs [--claude-hook] [--refresh] [--root <repo>] [--fixture <json>] [--cache-file <path>]
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -76,11 +77,18 @@ export function readRoadmapCache(cachePath) {
 
 export function writeRoadmapCache(cachePath, payload) {
   if (!cachePath) return false;
+  const dir = path.dirname(cachePath);
+  const tmpPath = path.join(
+    dir,
+    `.${path.basename(cachePath)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`,
+  );
   try {
-    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
-    fs.writeFileSync(cachePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    fs.renameSync(tmpPath, cachePath);
     return true;
   } catch {
+    try { fs.rmSync(tmpPath, { force: true }); } catch {}
     return false;
   }
 }
@@ -90,6 +98,13 @@ export function isCacheFresh(cache, now = Date.now(), ttlMs = DEFAULT_TTL_MS) {
   const effectiveTtl = typeof cache.ttlMs === 'number' ? cache.ttlMs : ttlMs;
   const age = now - cache.fetchedAt;
   return age >= 0 && age < effectiveTtl;
+}
+
+export function cacheMatchesRepo(cache, expectedSlug) {
+  if (!cache || typeof cache !== 'object') return false;
+  if (!expectedSlug) return true;
+  if (!cache.repoSlug || typeof cache.repoSlug !== 'string') return false;
+  return cache.repoSlug.toLowerCase() === expectedSlug.toLowerCase();
 }
 
 function unescapeCell(s) {
@@ -361,21 +376,120 @@ function truncateText(text, maxLen = 78) {
   return `${trimmed.trimEnd()}...`;
 }
 
-function flattenIssueTree(roots) {
-  const lines = [];
-  const seen = new Set();
-  const walk = (node, depth) => {
-    if (seen.has(node.number)) return;
-    seen.add(node.number);
-    const indent = '  '.repeat(depth);
-    const signalLabels = node.labels.filter((l) => l.toLowerCase() !== 'enhancement').slice(0, 2);
-    const labelStr = signalLabels.length ? ` [${signalLabels.join(', ')}]` : '';
-    const extParent = depth === 0 && node.parentNumber != null ? ` (parent #${node.parentNumber})` : '';
-    lines.push(`${indent}- #${node.number} ${truncateText(node.title, 68)}${labelStr}${extParent}`);
-    for (const child of node.children) walk(child, depth + 1);
+function formatIssueLine(node, depth, { collapsedDescendants = null } = {}) {
+  const indent = '  '.repeat(depth);
+  const signalLabels = node.labels.filter((l) => l.toLowerCase() !== 'enhancement').slice(0, 2);
+  const labelStr = signalLabels.length ? ` [${signalLabels.join(', ')}]` : '';
+  const extParent = depth === 0 && node.parentNumber != null ? ` (parent #${node.parentNumber})` : '';
+  let subStr = '';
+  if (Array.isArray(collapsedDescendants) && collapsedDescendants.length) {
+    const shown = collapsedDescendants.slice(0, 5).map((d) => `#${d.number}`).join(', ');
+    const more = collapsedDescendants.length > 5 ? `, +${collapsedDescendants.length - 5}` : '';
+    subStr = ` (sub: ${shown}${more})`;
+  }
+  const titleBudget = subStr ? 48 : 68;
+  return `${indent}- #${node.number} ${truncateText(node.title, titleBudget)}${labelStr}${extParent}${subStr}`;
+}
+
+function collectDescendants(node, visited) {
+  const list = [];
+  const walk = (curr) => {
+    for (const child of curr.children) {
+      if (visited.has(child.number)) continue;
+      visited.add(child.number);
+      list.push(child);
+      walk(child);
+    }
   };
-  for (const root of roots) walk(root, 0);
-  return lines;
+  walk(node);
+  return list;
+}
+
+function formatIssueTreeWithinBudget(roots, maxIssueLines) {
+  // Collect Tier-1 (depth 0) and Tier-2 (depth 1) structure plus Tier-3+ descendants per Tier-2 node.
+  const seen = new Set();
+  const topNodes = [];
+  const tier2WithDescendants = [];
+  let totalCount = 0;
+
+  for (const root of roots) {
+    if (seen.has(root.number)) continue;
+    seen.add(root.number);
+    totalCount++;
+    const rootEntry = { node: root, depth: 0, tier2Children: [] };
+    topNodes.push(rootEntry);
+
+    for (const child of root.children) {
+      if (seen.has(child.number)) continue;
+      seen.add(child.number);
+      totalCount++;
+      const descSeen = new Set(seen);
+      const descendants = collectDescendants(child, descSeen);
+      for (const d of descendants) seen.add(d.number);
+      totalCount += descendants.length;
+      const tier2Entry = { node: child, depth: 1, descendants };
+      rootEntry.tier2Children.push(tier2Entry);
+      if (descendants.length) tier2WithDescendants.push(tier2Entry);
+    }
+  }
+
+  // Reserve lines for every Tier-1 and Tier-2 issue first; collapse largest Tier-3+ clusters inline when over budget.
+  const collapsedTier2 = new Set();
+  let projectedLines = totalCount;
+  if (projectedLines > maxIssueLines && tier2WithDescendants.length) {
+    const candidates = [...tier2WithDescendants].sort(
+      (a, b) => b.descendants.length - a.descendants.length || a.node.number - b.node.number,
+    );
+    for (const entry of candidates) {
+      if (projectedLines <= maxIssueLines) break;
+      collapsedTier2.add(entry.node.number);
+      projectedLines -= entry.descendants.length;
+    }
+  }
+
+  const lines = [];
+  const emitSubtree = (node, depth, emitted) => {
+    for (const child of node.children) {
+      if (emitted.has(child.number)) continue;
+      emitted.add(child.number);
+      lines.push(formatIssueLine(child, depth));
+      emitSubtree(child, depth + 1, emitted);
+    }
+  };
+
+  const emitted = new Set();
+  for (const rootEntry of topNodes) {
+    if (emitted.has(rootEntry.node.number)) continue;
+    emitted.add(rootEntry.node.number);
+    lines.push(formatIssueLine(rootEntry.node, 0));
+
+    for (const tier2Entry of rootEntry.tier2Children) {
+      if (emitted.has(tier2Entry.node.number)) continue;
+      emitted.add(tier2Entry.node.number);
+      if (collapsedTier2.has(tier2Entry.node.number)) {
+        lines.push(formatIssueLine(tier2Entry.node, 1, { collapsedDescendants: tier2Entry.descendants }));
+        for (const d of tier2Entry.descendants) emitted.add(d.number);
+      } else {
+        lines.push(formatIssueLine(tier2Entry.node, 1));
+        emitSubtree(tier2Entry.node, 2, emitted);
+      }
+    }
+  }
+
+  if (lines.length <= maxIssueLines) {
+    return { totalCount, lines };
+  }
+
+  // Extreme fallback when even Tier-1 + Tier-2 alone exceed maxIssueLines: keep all Tier-1 roots before truncating Tier-2.
+  const tier1Only = lines.filter((line) => !line.startsWith('  '));
+  if (tier1Only.length < maxIssueLines) {
+    const kept = lines.slice(0, maxIssueLines - 1);
+    kept.push(`  ... (+${lines.length - (maxIssueLines - 1)} more open issues)`);
+    return { totalCount, lines: kept };
+  }
+  const kept = tier1Only.slice(0, maxIssueLines - 1);
+  kept.push(`  ... (+${totalCount - (maxIssueLines - 1)} more open issues)`);
+  return { totalCount, lines: kept };
 }
 
 function formatAgeMinutes(ageMs) {
@@ -400,20 +514,15 @@ export function renderBriefing(data, { sourceLabel = 'live', maxLines = MAX_BRIE
   const reservedTailLines = (branches.length ? 1 : 0) + (adrs.length ? 1 : 0) + (scopes.length ? 1 : 0) + 1;
   const maxIssueLines = Math.max(4, maxLines - 2 - reservedTailLines);
 
-  // Open issues (multi-tier parent/child tree)
+  // Open issues (multi-tier parent/child tree, preserving Tier-1 & Tier-2 before Tier-3+)
   if (data.issues === null) {
     lines.push('Open issues: unavailable (gh offline or unauthenticated)');
   } else if (!data.issues.length) {
     lines.push('Open issues: none');
   } else {
-    const treeLines = flattenIssueTree(buildIssueTree(data.issues));
-    lines.push(`Open issues (${treeLines.length}):`);
-    if (treeLines.length <= maxIssueLines) {
-      lines.push(...treeLines);
-    } else {
-      lines.push(...treeLines.slice(0, maxIssueLines - 1));
-      lines.push(`  ... (+${treeLines.length - (maxIssueLines - 1)} more open issues)`);
-    }
+    const { totalCount, lines: issueLines } = formatIssueTreeWithinBudget(buildIssueTree(data.issues), maxIssueLines);
+    lines.push(`Open issues (${totalCount}):`);
+    lines.push(...issueLines);
   }
 
   // Active unmerged remote branches
@@ -469,57 +578,71 @@ export function getRoadmapContext({
       ? null
       : resolveCachePath(root, { execCmd });
 
+  // Always load local worktree state fresh so sibling worktrees never leak ADRs, scopes, or branches.
+  const localIndexes = readLocalDecisionIndexes(root);
+  const localBranches = usingFixture
+    ? (Array.isArray(fixture.branches) ? fixture.branches : [])
+    : readUnmergedRemoteBranches(root, { execCmd });
+  const localAdrs = usingFixture && Array.isArray(fixture.adrs) ? fixture.adrs : localIndexes.adrs;
+  const localScopes = usingFixture && Array.isArray(fixture.scopes) ? fixture.scopes : localIndexes.scopes;
+  const repoInfo = usingFixture
+    ? (fixture.repoSlug ? { slug: fixture.repoSlug } : null)
+    : detectRepoSlug(root, { execCmd });
+  const expectedSlug = repoInfo?.slug ?? null;
+
   const existingCache = readRoadmapCache(resolvedCachePath);
-  if (!refresh && isCacheFresh(existingCache, now, ttlMs)) {
-    const ageLabel = `cached ${formatAgeMinutes(now - existingCache.fetchedAt)}`;
-    const summary = renderBriefing(existingCache, { sourceLabel: ageLabel });
+  const matchingCache = cacheMatchesRepo(existingCache, expectedSlug) ? existingCache : null;
+
+  if (!refresh && isCacheFresh(matchingCache, now, ttlMs)) {
+    const data = {
+      version: 1,
+      fetchedAt: matchingCache.fetchedAt,
+      ttlMs: matchingCache.ttlMs ?? ttlMs,
+      repoSlug: matchingCache.repoSlug ?? expectedSlug,
+      issuesSource: matchingCache.issuesSource ?? 'cache',
+      issues: Array.isArray(matchingCache.issues) ? matchingCache.issues : [],
+      branches: localBranches,
+      adrs: localAdrs,
+      scopes: localScopes,
+    };
+    const ageLabel = `cached ${formatAgeMinutes(now - matchingCache.fetchedAt)}`;
+    const summary = renderBriefing(data, { sourceLabel: ageLabel });
     return {
       cacheHit: true,
       cachePath: resolvedCachePath,
-      data: existingCache,
+      data,
       summary,
     };
   }
 
-  let data;
+  let issuesPayload;
   let sourceLabel;
   let shouldWriteCache = false;
 
   if (usingFixture) {
-    const localIndexes = readLocalDecisionIndexes(root);
-    data = {
+    issuesPayload = {
       version: 1,
       fetchedAt: now,
       ttlMs,
-      repoSlug: fixture.repoSlug ?? null,
+      repoSlug: expectedSlug,
       issuesSource: fixture.issuesSource ?? (fixture.issues === null ? 'offline' : 'fixture'),
       issues: fixture.issues === null ? null : (fixture.issues ?? []).map(normalizeIssue).filter(Boolean),
-      branches: Array.isArray(fixture.branches) ? fixture.branches : [],
-      adrs: Array.isArray(fixture.adrs) ? fixture.adrs : localIndexes.adrs,
-      scopes: Array.isArray(fixture.scopes) ? fixture.scopes : localIndexes.scopes,
     };
-    sourceLabel = data.issues === null ? 'offline - local only' : 'fixture';
-    shouldWriteCache = Boolean(resolvedCachePath && data.issues !== null);
+    sourceLabel = issuesPayload.issues === null ? 'offline - local only' : 'fixture';
+    shouldWriteCache = Boolean(resolvedCachePath && issuesPayload.issues !== null);
   } else {
-    const repoInfo = detectRepoSlug(root, { execCmd });
     const issueResult = fetchGitHubIssues(root, repoInfo, { execCmd, timeoutMs });
-    const branches = readUnmergedRemoteBranches(root, { execCmd });
-    const { adrs, scopes } = readLocalDecisionIndexes(root);
-
-    const fallbackIssues = !issueResult.ok && Array.isArray(existingCache?.issues)
-      ? existingCache.issues
+    const fallbackIssues = !issueResult.ok && Array.isArray(matchingCache?.issues)
+      ? matchingCache.issues
       : issueResult.issues;
 
-    data = {
+    issuesPayload = {
       version: 1,
-      fetchedAt: now,
+      fetchedAt: issueResult.ok ? now : (matchingCache?.fetchedAt ?? now),
       ttlMs,
-      repoSlug: repoInfo?.slug ?? existingCache?.repoSlug ?? null,
+      repoSlug: expectedSlug ?? matchingCache?.repoSlug ?? null,
       issuesSource: issueResult.ok ? issueResult.source : (fallbackIssues ? 'stale-cache' : issueResult.source),
       issues: fallbackIssues,
-      branches,
-      adrs,
-      scopes,
     };
 
     if (issueResult.ok) {
@@ -534,16 +657,23 @@ export function getRoadmapContext({
     }
   }
 
-  const summary = renderBriefing(data, { sourceLabel });
-  const cacheRecord = { ...data, summary };
+  // Persist only the remote GitHub issues payload (keyed by repoSlug) in the shared git-common-dir cache.
   if (shouldWriteCache) {
-    writeRoadmapCache(resolvedCachePath, cacheRecord);
+    writeRoadmapCache(resolvedCachePath, issuesPayload);
   }
+
+  const data = {
+    ...issuesPayload,
+    branches: localBranches,
+    adrs: localAdrs,
+    scopes: localScopes,
+  };
+  const summary = renderBriefing(data, { sourceLabel });
 
   return {
     cacheHit: false,
     cachePath: resolvedCachePath,
-    data: cacheRecord,
+    data,
     summary,
   };
 }

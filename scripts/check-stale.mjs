@@ -11,7 +11,14 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { extractLocalTargets, runDecisionIndex } from './decision-index.mjs';
-import { readRoadmapCache, resolveCachePath } from './roadmap-context.mjs';
+import {
+  DEFAULT_TTL_MS,
+  cacheMatchesRepo,
+  detectRepoSlug,
+  isCacheFresh,
+  readRoadmapCache,
+  resolveCachePath,
+} from './roadmap-context.mjs';
 
 const toPosix = (p) => p.split(path.sep).join('/');
 const isDoc = (rel) => /^(docs\/(adr|scope)\/|README\.md$|AGENTS\.md$|CLAUDE\.md$|\.agents\/skills\/helios-addon\/SKILL\.md$|tests\/gm-voice\/README\.md$)/.test(rel);
@@ -29,8 +36,12 @@ const ADDON_PATTERNS = {
 const STATIC_BOUNDARY_PATTERNS = [
   /^Addons\/[^/]+\/addon\.gproj$/i,
   /^Addons\/[^/]+\/Configs\/Editor\/AttributeLists\/Edit\.conf$/i,
+  /^Addons\/[^/]+\/Configs\/Editor\/ActionLists\/Toolbar\/SharedToolbar\.conf$/i,
+  /^Addons\/[^/]+\/Configs\/Editor\/PlaceableEntities\/Systems\/Systems\.conf$/i,
   /^Addons\/[^/]+\/Configs\/System\/ActionContext\/[^/]+\.conf$/i,
+  /^Addons\/[^/]+\/Configs\/System\/keyBindingMenu\.conf$/i,
   /^Addons\/[^/]+\/(?:.*\/)?ODIN_SettingsManager\.c$/i,
+  /^Addons\/[^/]+\/Scripts\/Game\/(?:ATH_Init|ATLAS_Init)\.c$/i,
 ];
 
 const TOP_BOUNDARY_NEW_FILE_PATTERN = /^Addons\/[^/]+\/(?:Scripts\/Game\/[^/]+\.c|Configs\/(?:[^/]+\/)?[^/]+\.conf)$/i;
@@ -47,16 +58,42 @@ export function extractAddonKey(rel) {
 
 function isUntrackedInHead(repo, rel) {
   try {
-    const out = execFileSync('git', ['ls-tree', '--name-only', 'HEAD', '--', rel], {
+    const out = execFileSync('git', ['ls-tree', '-r', '--name-only', 'HEAD', '--', 'Addons'], {
       cwd: repo,
       encoding: 'utf8',
       timeout: 2000,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-    return out.trim().length === 0;
+    const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+    const target = caseInsensitive ? rel.toLowerCase() : rel;
+    for (const line of out.split(/\r?\n/)) {
+      const entry = line.trim();
+      if (!entry) continue;
+      if ((caseInsensitive ? entry.toLowerCase() : entry) === target) return false;
+    }
+    return true;
   } catch {
     return false;
   }
+}
+
+export function resolveHookRepoRoot(payload, fallbackRepo) {
+  const hookCwd = typeof payload?.cwd === 'string' && payload.cwd.trim()
+    ? path.resolve(payload.cwd.trim())
+    : null;
+  if (!hookCwd) return path.resolve(fallbackRepo);
+  try {
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: hookCwd,
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (top) return path.resolve(top);
+  } catch {
+    // Fall back to payload.cwd directly when outside a git checkout.
+  }
+  return hookCwd;
 }
 
 export function isBoundaryFile(repo, rel, { toolName = '', isNewFile = null } = {}) {
@@ -105,20 +142,34 @@ export function matchCachedRoadmapIssues(addonKey, issues) {
   return issues.filter((issue) => matchesPattern(issue, pattern));
 }
 
-export function buildRoadmapNudge(repo, rel, { toolName = '', cachePath = undefined, isNewFile = null } = {}) {
+export function buildRoadmapNudge(
+  repo,
+  rel,
+  { toolName = '', cachePath = undefined, isNewFile = null, now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {},
+) {
   if (!isBoundaryFile(repo, rel, { toolName, isNewFile })) return null;
   const addonKey = extractAddonKey(rel);
   if (!addonKey) return null;
 
   const resolvedCache = cachePath !== undefined ? cachePath : resolveCachePath(repo);
   const cache = readRoadmapCache(resolvedCache);
-  if (!cache || !Array.isArray(cache.issues) || !cache.issues.length) return null;
+  if (!cache || typeof cache.fetchedAt !== 'number' || !Array.isArray(cache.issues) || !cache.issues.length) {
+    return null;
+  }
+
+  const repoInfo = detectRepoSlug(repo);
+  if (repoInfo?.slug && !cacheMatchesRepo(cache, repoInfo.slug)) {
+    return null;
+  }
 
   const matches = matchCachedRoadmapIssues(addonKey, cache.issues);
   if (!matches.length) return null;
 
   const shown = matches.slice(0, 5).map((issue) => `#${issue.number} (${issue.title})`).join(', ');
   const extra = matches.length > 5 ? `, +${matches.length - 5} more` : '';
+  if (!isCacheFresh(cache, now, ttlMs)) {
+    return `Roadmap boundary (${addonKey}, stale cache): cached issues ${shown}${extra}. Refresh with \`node scripts/roadmap-context.mjs --refresh\` before changing this seam.`;
+  }
   return `Roadmap boundary (${addonKey}): open issues ${shown}${extra}. Check forward compatibility before changing this seam.`;
 }
 
@@ -182,7 +233,7 @@ function gitChanged(repo, gitArgs) {
   }
 }
 
-function runClaudeHook(repo, { cachePath = undefined } = {}) {
+function runClaudeHook(fallbackRepo, { cachePath = undefined } = {}) {
   let input = '';
   process.stdin.on('data', (chunk) => { input += chunk; });
   process.stdin.on('end', () => {
@@ -191,6 +242,17 @@ function runClaudeHook(repo, { cachePath = undefined } = {}) {
     const filePath = payload?.tool_input?.file_path ?? '';
     const toolName = payload?.tool_name ?? '';
     if (!filePath) return;
+
+    const repo = resolveHookRepoRoot(payload, fallbackRepo);
+    const resolveBase = typeof payload?.cwd === 'string' && payload.cwd.trim() ? payload.cwd.trim() : repo;
+    const absFilePath = path.resolve(resolveBase, filePath);
+
+    let isNewFile = null;
+    if (toolName === 'Write' && typeof payload?.tool_response?.type === 'string') {
+      isNewFile = payload.tool_response.type === 'create';
+    } else if (toolName === 'Edit') {
+      isNewFile = false;
+    }
 
     const messages = [];
     const memoryFolder = /[\\/]\.claude[\\/]projects[\\/][^\\/]*helios[^\\/]*[\\/]memory[\\/]/i;
@@ -201,7 +263,7 @@ function runClaudeHook(repo, { cachePath = undefined } = {}) {
       );
     }
 
-    const rel = toPosix(path.relative(repo, path.resolve(filePath)));
+    const rel = toPosix(path.relative(repo, absFilePath));
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
       if (/^docs\/(adr|scope)\//.test(rel) && !rel.endsWith('/README.md')) {
         const { problems } = runDecisionIndex({ repo, check: true });
@@ -213,7 +275,7 @@ function runClaudeHook(repo, { cachePath = undefined } = {}) {
         for (const n of notes) {
           messages.push(`${n.file} is referenced by ${n.docs.join(', ')}. Check if those docs need an update before pushing.`);
         }
-        const roadmapNudge = buildRoadmapNudge(repo, rel, { toolName, cachePath });
+        const roadmapNudge = buildRoadmapNudge(repo, rel, { toolName, cachePath, isNewFile });
         if (roadmapNudge) messages.push(roadmapNudge);
       }
     }
