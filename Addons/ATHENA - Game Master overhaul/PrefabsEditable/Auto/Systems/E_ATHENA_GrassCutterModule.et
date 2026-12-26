@@ -1,0 +1,33 @@
+GenericEntity : "{6AF4C2018B3E4D10}Prefabs/Systems/ATHENA_GrassCutterModule.et" {
+ ID "6AF4C20110000001"
+ components {
+  SCR_EditableEntityComponent "{6AF4C20220000001}" : "{996046FE206C699A}Prefabs/Editor/Components/Default_SCR_EditableEntityComponent.ct" {
+   m_EntityType SYSTEM
+   m_UIInfo SCR_EditableEntityUIInfo "{5298E609432D192D}" {
+    Name "Grass Cutter"
+    Icon "{40F573CA035A2C92}UI/Imagesets/EffectModule/EffectTextures/32px/inside-32.edds"
+    m_Image "{40F573CA035A2C92}UI/Imagesets/EffectModule/EffectTextures/32px/inside-32.edds"
+    m_aAuthoredLabels {
+    }
+    m_aAutoLabels {
+     ENTITYTYPE_SYSTEM SIZE_S
+    }
+   }
+  }
+  SCR_PreviewEntityComponent "{6AF4C20220000002}" : "{6CADA7A88A6265FD}Prefabs/Editor/Components/PreviewEntityComponentClass.ct" {
+   m_bRuntime 1
+   m_aEntries {
+    SCR_BasePreviewEntry "{6AF4C20220000003}" {
+     m_iParentID -1
+     m_Mesh ""
+     m_Flags EDITABLE
+     m_Shape MESH
+     m_iPivotID ""
+     m_vScale 1 1 1
+     m_vPosition 0 0 0
+     m_vAngles 0 0 0
+    }
+   }
+  }
+ }
+}

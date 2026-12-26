@@ -1,0 +1,12 @@
+GenericEntity {
+ ID "6AF4C20110000001"
+ components {
+  ATH_GrassCutterComponent "{6AF4C20110000002}" {
+  }
+  RplComponent "{6AF4C20110000003}" {
+  }
+  Hierarchy "{6AF4C20110000004}" {
+  }
+ }
+ coords 0 0 0
+}
