@@ -1,11 +1,25 @@
 name: Decision records
 
 on:
-  # A commit or PR can move a linked addon or test file without touching the records.
-  push:
-    branches: [main]
+  # Keep CI minimal for free GitHub accounts; local pre-push hooks cover every push.
   pull_request:
     branches: [main]
+    paths:
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - '.agents/**'
+      - '.githooks/**'
+      - '.claude/**'
+      - 'scripts/**'
+      - '.github/workflows/decision-records.yml'
+      - 'tests/**/README.md'
+      - 'Addons/*/addon.gproj'
+
+concurrency:
+  group: decision-records-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

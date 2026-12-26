@@ -1,0 +1,25 @@
+#!/usr/bin/env sh
+set -eu
+
+zero="0000000000000000000000000000000000000000"
+has_push=0
+saw_stdin=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  saw_stdin=1
+  if [ "$local_sha" != "$zero" ]; then
+    has_push=1
+  fi
+done
+if [ "$saw_stdin" -eq 1 ] && [ "$has_push" -eq 0 ]; then
+  exit 0
+fi
+
+node scripts/decision-index.mjs --check
+
+if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+  git diff --check origin/main...HEAD
+  node scripts/check-stale.mjs --push origin/main
+else
+  git diff --check HEAD~1..HEAD 2>/dev/null || true
+  node scripts/check-stale.mjs --push
+fi

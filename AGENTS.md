@@ -44,6 +44,9 @@ setup and session notes out of project records.
   matching metadata for new resources. Exclude unrelated Workbench changes.
 - Check the installed Reforger scripts before overriding a method. Preserve
   the existing call chain and keep Workbench tools out of runtime scripts.
+- Enable the repo git hooks once per clone with
+  `git config core.hooksPath .githooks`. They run whitespace, record, link
+  and staleness checks locally on commit and before push so CI stays minimal.
 - Before review, run `node scripts/decision-index.mjs --check` and
   `git diff --check`. Check the full branch with
   `git diff --check origin/main...HEAD`.
