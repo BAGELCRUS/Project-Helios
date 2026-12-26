@@ -29,9 +29,9 @@ class SCR_NotificationCategoryHelper
 			return SCR_ENotificationCategory.PLAYER_JOIN_LEAVE;
 		
 		// Killfeed — kills, deaths, suicides, friendly fire
-		if (name.Contains("KILL") || name.Contains("SUICIDE") || 
-			name.Contains("FRIENDLY_FIRE") || name.Contains("DEATH") ||
-			name.Contains("DESTROYED"))
+		if (name.Contains("KILL") || name.Contains("DIED") ||
+			name.Contains("SUICIDE") || name.Contains("FRIENDLY_FIRE") ||
+			name.Contains("DEATH") || name.Contains("DESTROYED"))
 			return SCR_ENotificationCategory.KILLFEED;
 		
 		// Objectives / Tasks
