@@ -13,6 +13,12 @@ main notification switch is off, IRIS blocks all notifications that pass
 through its filter. If it is on, priority and uncategorized messages
 pass through. Other messages follow the player's category settings.
 
+Player and GM pings (`EDITOR_PING_*` and `EDITOR_GM_ONLY_PING*`) and the
+player's own teleport notice (`EDITOR_GM_TELEPORTED_PLAYER`) stay
+uncategorized. Hiding Editor / GM activity keeps those notices and their
+jump targets available. IRIS filters incoming messages before the game
+updates notification history or the last location.
+
 ## Reason
 
 Players can silence a category without losing priority messages. The
