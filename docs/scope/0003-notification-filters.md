@@ -23,3 +23,7 @@ main switch still lets them silence everything.
 Recorded from the existing [client filter](../../Addons/IRIS%20-%20Interface%20changes/Scripts/Game/Network/Notifications/SCR_NotificationsComponentMod.c)
 and [category rules](../../Addons/IRIS%20-%20Interface%20changes/Scripts/Game/Network/Notifications/SCR_NotificationCategoryHelper.c).
 The filter allows notifications if it cannot load the Interface settings.
+
+On 2026-12-26, Kill Feed also covers `PLAYER_DIED`, `POSSESSED_AI_DIED` and
+`AI_IN_GROUP_DIED`. A death follows the same setting whether another addon
+reports it as a kill or leaves the original death message intact.
