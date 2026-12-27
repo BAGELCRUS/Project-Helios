@@ -329,11 +329,12 @@ modded class SCR_PlacingEditorComponent
 }
 
 //------------------------------------------------------------------------------------------------
-// Guarantee ATHENA's Intel Spawner module stays registered in Game Master's placeable entities
+// Guarantee ATHENA's system modules stay registered in Game Master's placeable entities
 // regardless of mod load order or other mods overriding Systems.conf / EditorModeEdit.et.
 modded class SCR_PlacingEditorComponentClass
 {
 	protected static const ResourceName ATHENA_INTEL_SPAWNER_PREFAB = "{78F30CAF558BC0F6}PrefabsEditable/Auto/Intel/E_ATHENA_IntelSpawnerModule.et";
+	protected static const ResourceName ATHENA_GRASS_CUTTER_PREFAB = "{6AF4C2029C4F5E21}PrefabsEditable/Auto/Systems/E_ATHENA_GrassCutterModule.et";
 
 	//------------------------------------------------------------------------------------------------
 	void SCR_PlacingEditorComponentClass(IEntityComponentSource componentSource, IEntitySource parentSource, IEntitySource prefabSource)
@@ -345,26 +346,42 @@ modded class SCR_PlacingEditorComponentClass
 		if (!m_Registries)
 			m_Registries = {};
 
-		// Check if already registered in any exposed registry (e.g. via Systems.conf)
-		SCR_PlaceableEntitiesRegistry targetRegistry = null;
-		foreach (SCR_PlaceableEntitiesRegistry registry : m_Registries)
-		{
-			if (!registry)
-				continue;
+		array<ResourceName> requiredPrefabs = {
+			ATHENA_INTEL_SPAWNER_PREFAB,
+			ATHENA_GRASS_CUTTER_PREFAB
+		};
 
-			if (registry.IsExposed())
+		// Find which required prefabs are missing from any exposed registry
+		SCR_PlaceableEntitiesRegistry targetRegistry = null;
+		array<ResourceName> missingPrefabs = {};
+		foreach (ResourceName reqPrefab : requiredPrefabs)
+		{
+			bool found = false;
+			foreach (SCR_PlaceableEntitiesRegistry registry : m_Registries)
 			{
+				if (!registry || !registry.IsExposed())
+					continue;
+
 				targetRegistry = registry;
 				array<ResourceName> prefabs = registry.GetPrefabs();
-				if (prefabs && prefabs.Contains(ATHENA_INTEL_SPAWNER_PREFAB))
-					return;
+				if (prefabs && prefabs.Contains(reqPrefab))
+				{
+					found = true;
+					break;
+				}
 			}
+
+			if (!found)
+				missingPrefabs.Insert(reqPrefab);
 		}
 
-		// If Systems.conf was overwritten by another mod, inject into an exposed registry
+		if (missingPrefabs.IsEmpty())
+			return;
+
+		// If Systems.conf was overwritten by another mod, inject missing prefabs into an exposed registry
 		if (targetRegistry)
 		{
-			targetRegistry.AddPrefabs({ ATHENA_INTEL_SPAWNER_PREFAB });
+			targetRegistry.AddPrefabs(missingPrefabs);
 		}
 		else
 		{
@@ -375,8 +392,14 @@ modded class SCR_PlacingEditorComponentClass
 				if (fallbackReg)
 				{
 					array<ResourceName> regPrefabs = fallbackReg.GetPrefabs();
-					if (!regPrefabs || !regPrefabs.Contains(ATHENA_INTEL_SPAWNER_PREFAB))
-						fallbackReg.AddPrefabs({ ATHENA_INTEL_SPAWNER_PREFAB });
+					array<ResourceName> toAdd = {};
+					foreach (ResourceName missing : missingPrefabs)
+					{
+						if (!regPrefabs || !regPrefabs.Contains(missing))
+							toAdd.Insert(missing);
+					}
+					if (!toAdd.IsEmpty())
+						fallbackReg.AddPrefabs(toAdd);
 					m_Registries.Insert(fallbackReg);
 				}
 			}

@@ -17,6 +17,11 @@ class SCR_NotificationCategoryHelper
 		if (name.IsEmpty())
 			return -1;
 		
+		// Keep direct feedback and jump targets when the player hides editor activity.
+		if (notification == ENotification.EDITOR_GM_TELEPORTED_PLAYER ||
+			name.Contains("EDITOR_PING") || name.Contains("EDITOR_GM_ONLY_PING"))
+			return -1;
+
 		// Editor/GM notifications — check first because editor notifications
 		// may contain keywords from other categories (e.g., EDITOR_CHANGED_KILLFEED_TYPE)
 		if (name.Contains("EDITOR") || name.Contains("_GM"))
@@ -29,9 +34,9 @@ class SCR_NotificationCategoryHelper
 			return SCR_ENotificationCategory.PLAYER_JOIN_LEAVE;
 		
 		// Killfeed — kills, deaths, suicides, friendly fire
-		if (name.Contains("KILL") || name.Contains("SUICIDE") || 
-			name.Contains("FRIENDLY_FIRE") || name.Contains("DEATH") ||
-			name.Contains("DESTROYED"))
+		if (name.Contains("KILL") || name.Contains("DIED") ||
+			name.Contains("SUICIDE") || name.Contains("FRIENDLY_FIRE") ||
+			name.Contains("DEATH") || name.Contains("DESTROYED"))
 			return SCR_ENotificationCategory.KILLFEED;
 		
 		// Objectives / Tasks

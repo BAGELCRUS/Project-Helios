@@ -12,15 +12,27 @@ or RHS Status Quo to control infrared visibility.
 
 ## Decision
 
-Keep both integrations optional. ATHENA looks up their types at runtime.
-It applies or reverts the GRS camera filter and calls the RHS temporary
-night vision method on the local player controller when available.
+Keep both integrations optional. ATHENA looks up their types at runtime:
+
+- **GRS NVGs:** Build the headless `GRS_CameraFilterEditor` bridge in memory
+  with `BaseContainerTools.CreateContainer` (no `$profile:` disk writes) and
+  skip applying it when another `GRS_CameraFilterEditor` filter is already
+  active (such as a GRS Photo-mode filter).
+- **RHS Status Quo:** Skip direct `RHS_SetTemporaryNVState` calls when
+  `GRS NVGS - RHS COMPAT` (`GRS_RHSNVProvider`) already synced RHS through the
+  GRS bridge. Otherwise check `RHS_IsNVOff()` before enabling so ATHENA only
+  reverts temporary RHS NV state that it actually enabled.
+- **Editor close:** Explicitly restore the default HDR material on slot 16
+  when ATHENA applied GM night vision and no 1st-person player NV is active,
+  rather than relying on GRS camera handback.
 
 ## Consequences
 
 Test the camera with just the declared dependencies first. For a change
-to either integration, also test that addon. Toggle night vision off and
-leave the editor to check that the effect clears.
+to either integration, also test that addon (and GRS-RHS compat when both
+are present). Toggle night vision off and leave the editor with and without
+1st-person NV active to check that slot 16 and temporary RHS NV state both
+restore cleanly.
 
 ## Alternatives considered
 

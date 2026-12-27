@@ -159,22 +159,6 @@ class ATH_VehicleFuelTankHealthAttribute : ATH_VehicleComponentHealthAttributeBa
 	}
 }
 
-// Fix vanilla ScriptInvoker::Invoke mismatch in SCR_EventHandlerComponent::OnChange where
-// SCR_SliderComponent::OnValueChanged expects (Widget w, bool finished) as parameter 1.
-modded class SCR_EventHandlerComponent
-{
-	override bool OnChange(Widget w, bool finished)
-	{
-		if (m_OnChange)
-			m_OnChange.Invoke(w, finished);
-
-		if (finished && m_OnChangeFinal)
-			m_OnChangeFinal.Invoke(w, finished);
-
-		return false;
-	}
-}
-
 [BaseContainerProps(), SCR_BaseContainerCustomTitleUIInfo("m_UIInfo")]
 class ATH_VehicleSingleWheelHealthAttribute : SCR_BaseValueListEditorAttribute
 {
@@ -295,4 +279,63 @@ class ATH_VehicleTire7HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
 class ATH_VehicleTire8HealthAttribute : ATH_VehicleSingleWheelHealthAttribute
 {
 	override protected int GetTargetWheelIndex() { return 7; }
+}
+
+//------------------------------------------------------------------------------------------------
+// Local 1-argument change adapter for ATHENA's vehicle health attribute sliders.
+// Vanilla SCR_EventHandlerComponent::OnChange invokes m_OnChange with 1 arg (Widget), while
+// SCR_SliderComponent::OnValueChanged declares 2 params (Widget w, bool playSound = true).
+// Scoped strictly to ATHENA's vehicle health attributes so global SCR_EventHandlerComponent
+// behavior and third-party UI sliders remain untouched.
+modded class SCR_SliderComponent
+{
+	protected bool m_bATHSliderAdapterBound;
+
+	//------------------------------------------------------------------------------------------------
+	void ATH_BindSingleArgChangeHandler()
+	{
+		if (m_bATHSliderAdapterBound || !m_Handler)
+			return;
+
+		m_Handler.GetOnChange().Remove(OnValueChanged);
+		m_Handler.GetOnChange().Insert(ATH_OnSliderValueChanged);
+		m_bATHSliderAdapterBound = true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void HandlerDeattached(Widget w)
+	{
+		if (m_bATHSliderAdapterBound && m_Handler)
+		{
+			m_Handler.GetOnChange().Remove(ATH_OnSliderValueChanged);
+			m_bATHSliderAdapterBound = false;
+		}
+
+		super.HandlerDeattached(w);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void ATH_OnSliderValueChanged(Widget w)
+	{
+		OnValueChanged(w, true);
+	}
+}
+
+modded class SCR_SliderEditorAttributeUIComponent
+{
+	//------------------------------------------------------------------------------------------------
+	override void Init(Widget w, SCR_BaseEditorAttribute attribute)
+	{
+		super.Init(w, attribute);
+
+		if (!m_SliderWidgetComponent || !attribute)
+			return;
+
+		if (ATH_VehicleOverallHealthAttribute.Cast(attribute)
+			|| ATH_VehicleComponentHealthAttributeBase.Cast(attribute)
+			|| ATH_VehicleSingleWheelHealthAttribute.Cast(attribute))
+		{
+			m_SliderWidgetComponent.ATH_BindSingleArgChangeHandler();
+		}
+	}
 }

@@ -4,16 +4,25 @@
 //! Follows the same pattern as ATLAS_Init.c.
 //------------------------------------------------------------------------------------------------
 
+modded class ODIN_SettingsManager
+{
+	override protected void InitModules()
+	{
+		super.InitModules();
+		RegisterMod("ATHENA", "Athena - Game Master", "{69FB32E4A1B2C3D4}UI/layouts/AthenaSettings.layout");
+	}
+}
+
 modded class SCR_BaseGameMode
 {
 	override void EOnInit(IEntity owner)
 	{
 		super.EOnInit(owner);
-		
-		// Wait a frame to ensure ODIN_SettingsManager is ready
+
+		// Ensure ATHENA is registered even if ODIN_SettingsManager was initialized earlier
 		GetGame().GetCallqueue().CallLater(RegisterAthenaSettings, 1000, false);
 	}
-	
+
 	protected void RegisterAthenaSettings()
 	{
 		if (ODIN_SettingsManager.GetInstance())
