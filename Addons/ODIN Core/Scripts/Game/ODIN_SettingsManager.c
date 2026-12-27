@@ -11,9 +11,19 @@ class ODIN_SettingsManager
 	static ODIN_SettingsManager GetInstance()
 	{
 		if (!s_Instance)
+		{
 			s_Instance = new ODIN_SettingsManager();
-			
+			s_Instance.InitModules();
+		}
+
 		return s_Instance;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Hook for dependent HELIOS addons to register settings modules as soon as ODIN initializes,
+	//! including in Main Menu before a game mode exists.
+	protected void InitModules()
+	{
 	}
 	
 	//------------------------------------------------------------------------------------------------
