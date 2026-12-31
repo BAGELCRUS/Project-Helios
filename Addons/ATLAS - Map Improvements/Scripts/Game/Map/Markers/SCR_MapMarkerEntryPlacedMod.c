@@ -18,10 +18,14 @@ modded class SCR_MapMarkerWidgetComponent
 
 	//------------------------------------------------------------------------------------------------
 	// Intercept SetTextVisible (which is called by the game when zooming in/out to hide text).
-	// We force the state to true so zooming out never hides it.
+	// Chain to super so vanilla and other mods stay in sync, then force m_bShowText and the
+	// text widget visible so zooming out never hides it.
 	override void SetTextVisible(bool state)
 	{
-		if (m_bShowText && m_wMarkerText)
+		super.SetTextVisible(state);
+		m_bShowText = true;
+
+		if (m_wMarkerText)
 			m_wMarkerText.SetVisible(true);
 	}
 
@@ -36,5 +40,30 @@ modded class SCR_MapMarkerWidgetComponent
 			m_wMarkerText.SetVisible(true);
 			
 		return ret;
+	}
+}
+
+// Restore the label after all widget handlers finish, including addons that
+// reapply the zoom-out hide request after calling super.SetTextVisible.
+
+[BaseContainerProps(), SCR_MapMarkerTitle()]
+modded class SCR_MapMarkerEntryPlaced
+{
+	override void OnMapLayerChanged(notnull SCR_MapMarkerWidgetComponent widgetComp, int layerID)
+	{
+		super.OnMapLayerChanged(widgetComp, layerID);
+		if (layerID > 1)
+			widgetComp.SetTextVisible(true);
+	}
+}
+
+[BaseContainerProps(), SCR_MapMarkerTitle()]
+modded class SCR_MapMarkerEntryMilitary
+{
+	override void OnMapLayerChanged(notnull SCR_MapMarkerWidgetComponent widgetComp, int layerID)
+	{
+		super.OnMapLayerChanged(widgetComp, layerID);
+		if (layerID > 1)
+			widgetComp.SetTextVisible(true);
 	}
 }
