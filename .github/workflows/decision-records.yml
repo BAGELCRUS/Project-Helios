@@ -33,3 +33,4 @@ jobs:
         with:
           persist-credentials: false
       - run: node scripts/decision-index.mjs --check
+      - run: node --test scripts/roadmap-context.test.mjs

@@ -23,6 +23,17 @@ Each folder under `Addons/` is a separate Workbench project.
 - **APOLLO** has a project manifest and resource database. ARES and
   HEPHAESTUS appear on the roadmap and have no addon folders here.
 
+### Check the roadmap before you design
+
+- Before you design or edit a non-trivial change, review open roadmap issues
+  and active branches for the addon you touch and for neighbor modules such as
+  ODIN Core. Run `node scripts/roadmap-context.mjs` for a quick summary.
+- Before you write code, answer two questions: does a shared module own this
+  seam instead of one addon, and does your design block planned features with
+  global overrides, hardcoded IDs, or closed configs?
+- Do not build unrequested features early. Keep extension seams clean, and
+  note any roadmap impact in your ADR or pull request.
+
 ## Keep decisions in the repo
 
 Include lasting decisions in the same change as the work. Keep machine
